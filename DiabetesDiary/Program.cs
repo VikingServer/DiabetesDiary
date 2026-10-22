@@ -134,13 +134,6 @@ builder.Services.AddScoped<IGlucoseMeasurementService, GlucoseMeasurementService
 
 builder.Services.AddScoped<IRepository<Meal>, Repository<Meal>>();
 
-builder.Services.AddControllers()
-        .AddJsonOptions(options =>
-        {
-            options.JsonSerializerOptions.Converters.Add(
-                new System.Text.Json.Serialization.JsonStringEnumConverter());
-        });
-
 var app = builder.Build();
 app.UseExceptionHandler();
 

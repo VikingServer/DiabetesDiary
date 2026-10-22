@@ -2,6 +2,10 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using DiabetesDiary.Domain.Entities;
+using DiabetesDiary.Domain.Enums;
+using DiabetesDiary.Infrastructure.Data;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace DiabetesDiary.IntegrationTests;
@@ -414,7 +418,9 @@ public sealed class EndpointTests : IClassFixture<ApiFixture>
 
         using var response = await client.PutAsJsonAsync("/api/users/me/target-range", new { targetMin = -5.0m, targetMax = -1.0m }, cancellationToken);
 
-        await ExpectStatusAsync(response, HttpStatusCode.BadRequest);
+        var problem = await ExpectValidationErrorAsync(response, "targetMin", "Границы целевого диапазона должны быть больше нуля.");
+        var errors = problem["errors"]!;
+        Assert.Equal("Границы целевого диапазона должны быть больше нуля.", errors["targetMax"]![0]!.GetValue<string>());
 
         using var afterResponse = await client.GetAsync("/api/users/me", cancellationToken);
         await ExpectStatusAsync(afterResponse, HttpStatusCode.OK);
@@ -432,7 +438,7 @@ public sealed class EndpointTests : IClassFixture<ApiFixture>
 
         using var response = await client.PostAsJsonAsync("/api/glucose-measurements", Measurement(value: -1.0m), TestContext.Current.CancellationToken);
 
-        await ExpectStatusAsync(response, HttpStatusCode.BadRequest);
+        await ExpectValidationErrorAsync(response, "value", "Значение глюкозы должно быть больше нуля.");
         await ExpectNoMeasurementsAsync(client);
     }
 
@@ -444,7 +450,7 @@ public sealed class EndpointTests : IClassFixture<ApiFixture>
 
         using var response = await client.PostAsJsonAsync("/api/glucose-measurements", Measurement(measurementType: 999), TestContext.Current.CancellationToken);
 
-        await ExpectStatusAsync(response, HttpStatusCode.BadRequest);
+        await ExpectValidationErrorAsync(response, "measurementType", "Указан недопустимый тип замера.");
         await ExpectNoMeasurementsAsync(client);
     }
 
@@ -456,7 +462,7 @@ public sealed class EndpointTests : IClassFixture<ApiFixture>
 
         using var response = await client.PostAsJsonAsync("/api/glucose-measurements", Measurement(mealId: Guid.NewGuid()), TestContext.Current.CancellationToken);
 
-        await ExpectStatusAsync(response, HttpStatusCode.BadRequest);
+        await ExpectValidationErrorAsync(response, "mealId", "Указанный приём пищи не найден.");
         await ExpectNoMeasurementsAsync(client);
     }
 
@@ -472,7 +478,119 @@ public sealed class EndpointTests : IClassFixture<ApiFixture>
             "&to=2026-10-21T00:00:00Z",
             TestContext.Current.CancellationToken);
 
+        await ExpectValidationErrorAsync(response, "from", "Начало периода не может быть позже окончания.");
+    }
+
+    [Theory]
+    [Trait("Category", "Validation")]
+    [InlineData("POST", 0, 0, "value", "Значение глюкозы должно быть больше нуля.")]
+    [InlineData("PUT", 0, 0, "value", "Значение глюкозы должно быть больше нуля.")]
+    [InlineData("PUT", -1, 0, "value", "Значение глюкозы должно быть больше нуля.")]
+    [InlineData("PUT", 5, 999, "measurementType", "Указан недопустимый тип замера.")]
+    public async Task Measurement_InvalidValues_AreRejected(string method, int value, int type, string field, string message)
+    {
+        using var client = await RegisterUserAsync();
+        var cancellationToken = TestContext.Current.CancellationToken;
+        Guid? id = method == "PUT" ? await CreateMeasurementAsync(client, Measurement()) : null;
+
+        using var request = new HttpRequestMessage(new HttpMethod(method), id.HasValue ? $"/api/glucose-measurements/{id}" : "/api/glucose-measurements");
+        request.Content = JsonContent.Create(Measurement(value: value, measurementType: type));
+        using var response = await client.SendAsync(request, cancellationToken);
+        await ExpectValidationErrorAsync(response, field, message);
+
+        if (id.HasValue)
+        {
+            using var savedResponse = await client.GetAsync($"/api/glucose-measurements/{id}", cancellationToken);
+            await ExpectStatusAsync(savedResponse, HttpStatusCode.OK);
+            var saved = await ReadObjectAsync(savedResponse);
+            Assert.Equal(5.6m, saved["value"]!.GetValue<decimal>());
+            Assert.Equal("Fasting", saved["measurementType"]!.GetValue<string>());
+        }
+        else
+        {
+            await ExpectNoMeasurementsAsync(client);
+        }
+    }
+
+    [Theory]
+    [Trait("Category", "Validation")]
+    [InlineData("POST", "own")]
+    [InlineData("PUT", "own")]
+    [InlineData("POST", "foreign")]
+    [InlineData("PUT", "foreign")]
+    [InlineData("PUT", "missing")]
+    public async Task Measurement_MealAccess_IsCheckedBeforeSaving(string method, string mealAccess)
+    {
+        using var client = await RegisterUserAsync();
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var mealId = Guid.NewGuid();
+
+        if (mealAccess != "missing")
+        {
+            using var mealOwner = mealAccess == "own" ? _fixture.CreateClient() : await RegisterUserAsync();
+            mealOwner.DefaultRequestHeaders.Authorization ??= client.DefaultRequestHeaders.Authorization;
+            using var profileResponse = await mealOwner.GetAsync("/api/users/me", cancellationToken);
+            await ExpectStatusAsync(profileResponse, HttpStatusCode.OK);
+            var profile = await ReadObjectAsync(profileResponse);
+
+            // API еды ещё нет: подготавливаем запись только в контейнерной БД.
+            await using var scope = _fixture.Factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            db.Meals.Add(new Meal
+            {
+                Id = mealId,
+                UserId = profile["id"]!.GetValue<Guid>(),
+                DateTime = new DateTime(2026, 10, 22, 4, 0, 0, DateTimeKind.Utc),
+                CarbsGrams = 30m,
+                MealType = MealType.Breakfast
+            });
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        Guid? id = method == "PUT" ? await CreateMeasurementAsync(client, Measurement()) : null;
+        using var request = new HttpRequestMessage(new HttpMethod(method), id.HasValue ? $"/api/glucose-measurements/{id}" : "/api/glucose-measurements");
+        request.Content = JsonContent.Create(Measurement(value: 6.1m, mealId: mealId));
+        using var response = await client.SendAsync(request, cancellationToken);
+
+        if (mealAccess == "own")
+        {
+            await ExpectStatusAsync(response, method == "POST" ? HttpStatusCode.Created : HttpStatusCode.OK);
+            var saved = await ReadObjectAsync(response);
+            id = saved["id"]!.GetValue<Guid>();
+        }
+        else
+        {
+            await ExpectValidationErrorAsync(response, "mealId", "Указанный приём пищи не найден.");
+        }
+
+        if (id.HasValue)
+        {
+            using var savedResponse = await client.GetAsync($"/api/glucose-measurements/{id}", cancellationToken);
+            await ExpectStatusAsync(savedResponse, HttpStatusCode.OK);
+            var saved = await ReadObjectAsync(savedResponse);
+            Assert.Equal(mealAccess == "own" ? 6.1m : 5.6m, saved["value"]!.GetValue<decimal>());
+            if (mealAccess == "own")
+                Assert.Equal(mealId, saved["mealId"]!.GetValue<Guid>());
+            else
+                Assert.Null(saved["mealId"]);
+        }
+        else
+        {
+            await ExpectNoMeasurementsAsync(client);
+        }
+    }
+
+    private static async Task<JsonObject> ExpectValidationErrorAsync(HttpResponseMessage response, string field, string message)
+    {
         await ExpectStatusAsync(response, HttpStatusCode.BadRequest);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var problem = await ReadObjectAsync(response);
+        Assert.Equal("Ошибка проверки данных.", problem["title"]!.GetValue<string>());
+        Assert.Equal(400, problem["status"]!.GetValue<int>());
+        var messages = problem["errors"]?[field] as JsonArray;
+        Assert.NotNull(messages);
+        Assert.Contains(message, messages.Select(item => item!.GetValue<string>()));
+        return problem;
     }
 
     private static async Task ExpectNoMeasurementsAsync(HttpClient client)
