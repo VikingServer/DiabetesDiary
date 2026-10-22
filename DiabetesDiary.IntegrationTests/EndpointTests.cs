@@ -18,20 +18,14 @@ public sealed class EndpointTests : IClassFixture<ApiFixture>
     }
 
     // Проверяем и статус, и читаемое сообщение при ошибке.
-    private static async Task ExpectStatusAsync(
-        HttpResponseMessage response,
-        HttpStatusCode expected)
+    private static async Task ExpectStatusAsync(HttpResponseMessage response, HttpStatusCode expected)
     {
         var body = await response.Content.ReadAsStringAsync();
 
-        Assert.True(
-            response.StatusCode == expected,
-            $"Ожидался HTTP {(int)expected}, " +
-            $"получен HTTP {(int)response.StatusCode}.\n{body}");
+        Assert.True(response.StatusCode == expected, $"Ожидался HTTP {(int)expected}, " + $"получен HTTP {(int)response.StatusCode}.\n{body}");
     }
 
-    private static async Task<JsonObject> ReadObjectAsync(
-        HttpResponseMessage response)
+    private static async Task<JsonObject> ReadObjectAsync(HttpResponseMessage response)
     {
         var body = await response.Content.ReadFromJsonAsync<JsonObject>();
 
@@ -41,8 +35,7 @@ public sealed class EndpointTests : IClassFixture<ApiFixture>
     }
 
     // Каждый тест получает собственного пользователя.
-    private async Task<HttpClient> RegisterUserAsync(
-        string? email = null)
+    private async Task<HttpClient> RegisterUserAsync(string? email = null)
     {
         var client = _fixture.CreateClient();
         var suffix = Guid.NewGuid().ToString("N");
@@ -63,17 +56,12 @@ public sealed class EndpointTests : IClassFixture<ApiFixture>
 
         Assert.False(string.IsNullOrWhiteSpace(token));
 
-        client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", token);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
         return client;
     }
 
-    private static object Measurement(
-        decimal value = 5.6m,
-        string dateTime = "2026-10-22T05:00:00Z",
-        object? measurementType = null,
-        Guid? mealId = null)
+    private static object Measurement(decimal value = 5.6m, string dateTime = "2026-10-22T05:00:00Z", object? measurementType = null, Guid? mealId = null)
     {
         return new
         {
@@ -84,13 +72,9 @@ public sealed class EndpointTests : IClassFixture<ApiFixture>
         };
     }
 
-    private static async Task<Guid> CreateMeasurementAsync(
-        HttpClient client,
-        object request)
+    private static async Task<Guid> CreateMeasurementAsync(HttpClient client, object request)
     {
-        var response = await client.PostAsJsonAsync(
-            "/api/glucose-measurements",
-            request);
+        var response = await client.PostAsJsonAsync("/api/glucose-measurements", request);
 
         await ExpectStatusAsync(response, HttpStatusCode.Created);
 
@@ -122,9 +106,7 @@ public sealed class EndpointTests : IClassFixture<ApiFixture>
         var body = await ReadObjectAsync(response);
 
         Assert.Equal(email, body["email"]!.GetValue<string>());
-        Assert.False(
-            string.IsNullOrWhiteSpace(
-                body["token"]!.GetValue<string>()));
+        Assert.False(string.IsNullOrWhiteSpace(body["token"]!.GetValue<string>()));
     }
 
     [Fact]
@@ -143,9 +125,7 @@ public sealed class EndpointTests : IClassFixture<ApiFixture>
                 password = "WrongPassword123!"
             });
 
-        await ExpectStatusAsync(
-            response,
-            HttpStatusCode.Unauthorized);
+        await ExpectStatusAsync(response, HttpStatusCode.Unauthorized);
     }
 
     [Fact]
@@ -166,9 +146,7 @@ public sealed class EndpointTests : IClassFixture<ApiFixture>
                 password = TestPassword
             });
 
-        await ExpectStatusAsync(
-            response,
-            HttpStatusCode.OK);
+        await ExpectStatusAsync(response, HttpStatusCode.OK);
 
         var registered = await ReadObjectAsync(response);
         Assert.Equal(secondEmail, registered["email"]!.GetValue<string>());
@@ -176,8 +154,7 @@ public sealed class EndpointTests : IClassFixture<ApiFixture>
 
         var token = registered["token"]!.GetValue<string>();
         Assert.False(string.IsNullOrWhiteSpace(token));
-        second.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", token);
+        second.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
         var firstProfileResponse = await first.GetAsync("/api/users/me");
         var secondProfileResponse = await second.GetAsync("/api/users/me");
@@ -190,12 +167,8 @@ public sealed class EndpointTests : IClassFixture<ApiFixture>
 
         Assert.Equal(firstEmail, firstProfile["email"]!.GetValue<string>());
         Assert.Equal(secondEmail, secondProfile["email"]!.GetValue<string>());
-        Assert.Equal(
-            registered["userId"]!.GetValue<Guid>(),
-            secondProfile["id"]!.GetValue<Guid>());
-        Assert.NotEqual(
-            firstProfile["id"]!.GetValue<Guid>(),
-            secondProfile["id"]!.GetValue<Guid>());
+        Assert.Equal(registered["userId"]!.GetValue<Guid>(), secondProfile["id"]!.GetValue<Guid>());
+        Assert.NotEqual(firstProfile["id"]!.GetValue<Guid>(), secondProfile["id"]!.GetValue<Guid>());
     }
 
     [Theory]
@@ -203,23 +176,17 @@ public sealed class EndpointTests : IClassFixture<ApiFixture>
     [InlineData("PUT", "/api/users/me/target-range")]
     [InlineData("GET", "/api/glucose-measurements")]
     [InlineData("POST", "/api/glucose-measurements")]
-    public async Task ProtectedEndpoint_WithoutToken_Returns401(
-        string method,
-        string path)
+    public async Task ProtectedEndpoint_WithoutToken_Returns401(string method, string path)
     {
         using var client = _fixture.CreateClient();
 
-        using var request = new HttpRequestMessage(
-            new HttpMethod(method),
-            path);
+        using var request = new HttpRequestMessage(new HttpMethod(method), path);
 
         request.Content = JsonContent.Create(new { });
 
         var response = await client.SendAsync(request);
 
-        await ExpectStatusAsync(
-            response,
-            HttpStatusCode.Unauthorized);
+        await ExpectStatusAsync(response, HttpStatusCode.Unauthorized);
     }
 
     [Fact]
@@ -252,9 +219,7 @@ public sealed class EndpointTests : IClassFixture<ApiFixture>
                 targetMax = 9.0m
             });
 
-        await ExpectStatusAsync(
-            updateResponse,
-            HttpStatusCode.OK);
+        await ExpectStatusAsync(updateResponse, HttpStatusCode.OK);
 
         // Проверяем отдельным запросом, что значения сохранились.
         var getResponse = await client.GetAsync("/api/users/me");
@@ -270,9 +235,7 @@ public sealed class EndpointTests : IClassFixture<ApiFixture>
     [Theory]
     [InlineData(4, 9)]
     [InlineData(5, 10)]
-    public async Task TargetRange_WithValidOrder_IsPersisted(
-        int min,
-        int max)
+    public async Task TargetRange_WithValidOrder_IsPersisted(int min, int max)
     {
         using var client = await RegisterUserAsync();
 
@@ -284,9 +247,7 @@ public sealed class EndpointTests : IClassFixture<ApiFixture>
                 targetMax = max
             });
 
-        await ExpectStatusAsync(
-            response,
-            HttpStatusCode.OK);
+        await ExpectStatusAsync(response, HttpStatusCode.OK);
 
         var updated = await ReadObjectAsync(response);
         Assert.Equal((decimal)min, updated["targetMin"]!.GetValue<decimal>());
@@ -306,9 +267,7 @@ public sealed class EndpointTests : IClassFixture<ApiFixture>
         using var client = await RegisterUserAsync();
 
         // Создание.
-        var id = await CreateMeasurementAsync(
-            client,
-            Measurement());
+        var id = await CreateMeasurementAsync(client, Measurement());
 
         var path = $"/api/glucose-measurements/{id}";
 
@@ -321,47 +280,31 @@ public sealed class EndpointTests : IClassFixture<ApiFixture>
 
         Assert.Equal(id, created["id"]!.GetValue<Guid>());
         Assert.Equal(5.6m, created["value"]!.GetValue<decimal>());
-        Assert.Equal(
-            "Fasting",
-            created["measurementType"]!.GetValue<string>());
+        Assert.Equal("Fasting", created["measurementType"]!.GetValue<string>());
 
         // Изменение.
-        var updateResponse = await client.PutAsJsonAsync(
-            path,
-            Measurement(
-                value: 6.1m,
-                measurementType: "BeforeMeal"));
+        var updateResponse = await client.PutAsJsonAsync(path, Measurement(value: 6.1m, measurementType: "BeforeMeal"));
 
-        await ExpectStatusAsync(
-            updateResponse,
-            HttpStatusCode.OK);
+        await ExpectStatusAsync(updateResponse, HttpStatusCode.OK);
 
         // Повторное чтение проверяет сохранение.
         var updatedResponse = await client.GetAsync(path);
 
-        await ExpectStatusAsync(
-            updatedResponse,
-            HttpStatusCode.OK);
+        await ExpectStatusAsync(updatedResponse, HttpStatusCode.OK);
 
         var updated = await ReadObjectAsync(updatedResponse);
 
         Assert.Equal(6.1m, updated["value"]!.GetValue<decimal>());
-        Assert.Equal(
-            "BeforeMeal",
-            updated["measurementType"]!.GetValue<string>());
+        Assert.Equal("BeforeMeal", updated["measurementType"]!.GetValue<string>());
 
         // Удаление.
         var deleteResponse = await client.DeleteAsync(path);
 
-        await ExpectStatusAsync(
-            deleteResponse,
-            HttpStatusCode.NoContent);
+        await ExpectStatusAsync(deleteResponse, HttpStatusCode.NoContent);
 
         var missingResponse = await client.GetAsync(path);
 
-        await ExpectStatusAsync(
-            missingResponse,
-            HttpStatusCode.NotFound);
+        await ExpectStatusAsync(missingResponse, HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -369,26 +312,15 @@ public sealed class EndpointTests : IClassFixture<ApiFixture>
     {
         using var client = await RegisterUserAsync();
 
-        var firstId = await CreateMeasurementAsync(
-            client,
-            Measurement(
-                dateTime: "2026-10-22T05:00:00Z"));
+        var firstId = await CreateMeasurementAsync(client, Measurement(dateTime: "2026-10-22T05:00:00Z"));
 
-        await CreateMeasurementAsync(
-            client,
-            Measurement(
-                value: 7.2m,
-                dateTime: "2026-10-22T07:00:00Z"));
+        await CreateMeasurementAsync(client, Measurement(value: 7.2m, dateTime: "2026-10-22T07:00:00Z"));
 
-        var response = await client.GetAsync(
-            "/api/glucose-measurements" +
-            "?from=2026-10-22T04:00:00Z" +
-            "&to=2026-10-22T06:00:00Z");
+        var response = await client.GetAsync("/api/glucose-measurements" + "?from=2026-10-22T04:00:00Z" + "&to=2026-10-22T06:00:00Z");
 
         await ExpectStatusAsync(response, HttpStatusCode.OK);
 
-        var items =
-            await response.Content.ReadFromJsonAsync<JsonArray>();
+        var items = await response.Content.ReadFromJsonAsync<JsonArray>();
 
         Assert.NotNull(items);
         Assert.Single(items);
@@ -401,52 +333,36 @@ public sealed class EndpointTests : IClassFixture<ApiFixture>
         using var owner = await RegisterUserAsync();
         using var other = await RegisterUserAsync();
 
-        var id = await CreateMeasurementAsync(
-            owner,
-            Measurement());
+        var id = await CreateMeasurementAsync(owner, Measurement());
 
         var path = $"/api/glucose-measurements/{id}";
 
-        var listResponse = await other.GetAsync(
-            "/api/glucose-measurements");
+        var listResponse = await other.GetAsync("/api/glucose-measurements");
 
-        await ExpectStatusAsync(
-            listResponse,
-            HttpStatusCode.OK);
+        await ExpectStatusAsync(listResponse, HttpStatusCode.OK);
 
-        var items =
-            await listResponse.Content.ReadFromJsonAsync<JsonArray>();
+        var items = await listResponse.Content.ReadFromJsonAsync<JsonArray>();
 
         Assert.NotNull(items);
         Assert.Empty(items);
 
         var readResponse = await other.GetAsync(path);
 
-        await ExpectStatusAsync(
-            readResponse,
-            HttpStatusCode.NotFound);
+        await ExpectStatusAsync(readResponse, HttpStatusCode.NotFound);
 
-        var updateResponse = await other.PutAsJsonAsync(
-            path,
-            Measurement(value: 8.0m));
+        var updateResponse = await other.PutAsJsonAsync(path, Measurement(value: 8.0m));
 
-        await ExpectStatusAsync(
-            updateResponse,
-            HttpStatusCode.NotFound);
+        await ExpectStatusAsync(updateResponse, HttpStatusCode.NotFound);
 
         var deleteResponse = await other.DeleteAsync(path);
 
-        await ExpectStatusAsync(
-            deleteResponse,
-            HttpStatusCode.NotFound);
+        await ExpectStatusAsync(deleteResponse, HttpStatusCode.NotFound);
 
         // Проверяем, что попытки другого пользователя
         // не изменили исходную запись.
         var ownerResponse = await owner.GetAsync(path);
 
-        await ExpectStatusAsync(
-            ownerResponse,
-            HttpStatusCode.OK);
+        await ExpectStatusAsync(ownerResponse, HttpStatusCode.OK);
 
         var body = await ReadObjectAsync(ownerResponse);
 
@@ -464,13 +380,9 @@ public sealed class EndpointTests : IClassFixture<ApiFixture>
     {
         using var client = await RegisterUserAsync();
 
-        var response = await client.PostAsJsonAsync(
-            "/api/glucose-measurements",
-            Measurement(measurementType: measurementType));
+        var response = await client.PostAsJsonAsync("/api/glucose-measurements", Measurement(measurementType: measurementType));
 
-        await ExpectStatusAsync(
-            response,
-            HttpStatusCode.Created);
+        await ExpectStatusAsync(response, HttpStatusCode.Created);
 
         var created = await ReadObjectAsync(response);
         var id = created["id"]!.GetValue<Guid>();
@@ -487,5 +399,90 @@ public sealed class EndpointTests : IClassFixture<ApiFixture>
         Assert.Equal(5.6m, saved["value"]!.GetValue<decimal>());
     }
 
-    // Следующим шагом добавь сюда тесты найденных ошибок.
+    // Ожидаемое поведение: некорректные данные отклоняются с HTTP 400.
+    // Эти тесты воспроизводят ошибки, найденные при ручной проверке API.
+    [Fact]
+    [Trait("Category", "Validation")]
+    public async Task TargetRange_NegativeValues_Returns400_AndPreservesProfile()
+    {
+        using var client = await RegisterUserAsync();
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        using var beforeResponse = await client.GetAsync("/api/users/me", cancellationToken);
+        await ExpectStatusAsync(beforeResponse, HttpStatusCode.OK);
+        var before = await ReadObjectAsync(beforeResponse);
+
+        using var response = await client.PutAsJsonAsync("/api/users/me/target-range", new { targetMin = -5.0m, targetMax = -1.0m }, cancellationToken);
+
+        await ExpectStatusAsync(response, HttpStatusCode.BadRequest);
+
+        using var afterResponse = await client.GetAsync("/api/users/me", cancellationToken);
+        await ExpectStatusAsync(afterResponse, HttpStatusCode.OK);
+        var after = await ReadObjectAsync(afterResponse);
+
+        Assert.Equal(before["targetMin"]!.GetValue<decimal>(), after["targetMin"]!.GetValue<decimal>());
+        Assert.Equal(before["targetMax"]!.GetValue<decimal>(), after["targetMax"]!.GetValue<decimal>());
+    }
+
+    [Fact]
+    [Trait("Category", "Validation")]
+    public async Task Measurement_NegativeValue_Returns400_AndCreatesNoRecord()
+    {
+        using var client = await RegisterUserAsync();
+
+        using var response = await client.PostAsJsonAsync("/api/glucose-measurements", Measurement(value: -1.0m), TestContext.Current.CancellationToken);
+
+        await ExpectStatusAsync(response, HttpStatusCode.BadRequest);
+        await ExpectNoMeasurementsAsync(client);
+    }
+
+    [Fact]
+    [Trait("Category", "Validation")]
+    public async Task Measurement_UnknownNumericType_Returns400_AndCreatesNoRecord()
+    {
+        using var client = await RegisterUserAsync();
+
+        using var response = await client.PostAsJsonAsync("/api/glucose-measurements", Measurement(measurementType: 999), TestContext.Current.CancellationToken);
+
+        await ExpectStatusAsync(response, HttpStatusCode.BadRequest);
+        await ExpectNoMeasurementsAsync(client);
+    }
+
+    [Fact]
+    [Trait("Category", "Validation")]
+    public async Task Measurement_MissingMeal_Returns400_AndCreatesNoRecord()
+    {
+        using var client = await RegisterUserAsync();
+
+        using var response = await client.PostAsJsonAsync("/api/glucose-measurements", Measurement(mealId: Guid.NewGuid()), TestContext.Current.CancellationToken);
+
+        await ExpectStatusAsync(response, HttpStatusCode.BadRequest);
+        await ExpectNoMeasurementsAsync(client);
+    }
+
+    [Fact]
+    [Trait("Category", "Validation")]
+    public async Task Measurements_ReversedDateFilter_Returns400()
+    {
+        using var client = await RegisterUserAsync();
+
+        using var response = await client.GetAsync(
+            "/api/glucose-measurements" +
+            "?from=2026-10-23T00:00:00Z" +
+            "&to=2026-10-21T00:00:00Z",
+            TestContext.Current.CancellationToken);
+
+        await ExpectStatusAsync(response, HttpStatusCode.BadRequest);
+    }
+
+    private static async Task ExpectNoMeasurementsAsync(HttpClient client)
+    {
+        using var response = await client.GetAsync("/api/glucose-measurements", TestContext.Current.CancellationToken);
+        await ExpectStatusAsync(response, HttpStatusCode.OK);
+
+        var items = await response.Content.ReadFromJsonAsync<JsonArray>(TestContext.Current.CancellationToken);
+
+        Assert.NotNull(items);
+        Assert.Empty(items);
+    }
 }

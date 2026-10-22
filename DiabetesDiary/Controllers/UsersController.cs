@@ -1,4 +1,4 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 using DiabetesDiary.Domain.Entities;
 using DiabetesDiary.Dtos.Users;
 using Microsoft.AspNetCore.Authorization;
@@ -26,9 +26,7 @@ public class UsersController : ControllerBase
         var user = await _userManager.FindByIdAsync(userId!);
 
         if (user is null)
-        {
             return NotFound();
-        }
 
         return Ok(new UserProfileResponse(user.Id, user.Email!, user.TargetMin, user.TargetMax));
     }
@@ -36,18 +34,11 @@ public class UsersController : ControllerBase
     [HttpPut("me/target-range")]
     public async Task<ActionResult<UserProfileResponse>> UpdateTargetRange(UpdateTargetRangeRequest request)
     {
-        if (request.TargetMin >= request.TargetMax)
-        {
-            return BadRequest("TargetMin должен быть меньше TargetMax");
-        }
-
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         var user = await _userManager.FindByIdAsync(userId!);
 
         if (user is null)
-        {
             return NotFound();
-        }
 
         user.TargetMin = request.TargetMin;
         user.TargetMax = request.TargetMax;

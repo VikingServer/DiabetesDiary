@@ -1,22 +1,52 @@
-using DiabetesDiary.Domain.Entities;
+﻿using DiabetesDiary.Domain.Entities;
 using DiabetesDiary.Domain.Interfaces;
 using DiabetesDiary.Dtos.GlucoseMeasurements;
+using System.ComponentModel.DataAnnotations;
 
 namespace DiabetesDiary.Services;
 
 public class GlucoseMeasurementService : IGlucoseMeasurementService
 {
     private readonly IGlucoseMeasurementRepository _repository;
+    private readonly IRepository<Meal> _mealRepository;
 
-    public GlucoseMeasurementService(IGlucoseMeasurementRepository repository)
+
+    private static GlucoseMeasurementResponse ToResponse(GlucoseMeasurement m) => new(m.Id, m.Value, m.MeasurementType, m.DateTime, m.MealId);
+
+    private async Task ValidateMealAsync(Guid userId, Guid? mealId)
+    {
+        if (!mealId.HasValue)
+            return;
+
+        var meal = await _mealRepository.GetByIdAsync(mealId.Value);
+
+        if (meal is null || meal.UserId != userId)
+        {
+            throw new ValidationException(
+                new ValidationResult("Указанный приём пищи не найден.", new[] { "mealId" }),
+                validatingAttribute: null,
+                value: mealId);
+        }
+    }
+
+    public GlucoseMeasurementService(IGlucoseMeasurementRepository repository, IRepository<Meal> mealRepository)
     {
         _repository = repository;
+        _mealRepository = mealRepository;
     }
 
     public async Task<IEnumerable<GlucoseMeasurementResponse>> GetAllAsync(Guid userId, DateTime? from, DateTime? to)
     {
+        if (from.HasValue && to.HasValue && from.Value > to.Value)
+        {
+            throw new ValidationException(
+                new ValidationResult("Начало периода не может быть позже окончания.", new[] { "from" }),
+                validatingAttribute: null,
+                value: from);
+        }
+
         var measurements = await _repository.GetByUserIdAsync(userId, from, to);
-        
+
         return measurements.Select(ToResponse);
     }
 
@@ -27,9 +57,10 @@ public class GlucoseMeasurementService : IGlucoseMeasurementService
         return measurement is null ? null : ToResponse(measurement);
     }
 
-    public async Task<GlucoseMeasurementResponse> CreateAsync(
-        Guid userId, CreateGlucoseMeasurementRequest request)
+    public async Task<GlucoseMeasurementResponse> CreateAsync(Guid userId, CreateGlucoseMeasurementRequest request)
     {
+        await ValidateMealAsync(userId, request.MealId);
+
         var measurement = new GlucoseMeasurement
         {
             Id = Guid.NewGuid(),
@@ -49,9 +80,11 @@ public class GlucoseMeasurementService : IGlucoseMeasurementService
     public async Task<GlucoseMeasurementResponse?> UpdateAsync(Guid id, Guid userId, UpdateGlucoseMeasurementRequest request)
     {
         var measurement = await _repository.GetByIdForUserAsync(id, userId);
-        
+
         if (measurement is null)
             return null;
+
+        await ValidateMealAsync(userId, request.MealId);
 
         measurement.Value = request.Value;
         measurement.MeasurementType = request.MeasurementType;
@@ -74,6 +107,4 @@ public class GlucoseMeasurementService : IGlucoseMeasurementService
         _repository.Delete(measurement);
         return await _repository.SaveChangesAsync();
     }
-
-    private static GlucoseMeasurementResponse ToResponse(GlucoseMeasurement m) => new(m.Id, m.Value, m.MeasurementType, m.DateTime, m.MealId);
 }

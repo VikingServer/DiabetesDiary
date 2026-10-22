@@ -1,4 +1,4 @@
-﻿using DiabetesDiary.Infrastructure.Data;
+using DiabetesDiary.Infrastructure.Data;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -27,11 +27,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
             configuration.AddInMemoryCollection(
                 new Dictionary<string, string?>
                 {
-                    ["ConnectionStrings:DefaultConnection"] =
-                        _connectionString,
+                    ["ConnectionStrings:DefaultConnection"] = _connectionString,
 
-                    ["Jwt:Key"] =
-                        "integration-tests-only-key-0123456789-abcdef",
+                    ["Jwt:Key"] = "integration-tests-only-key-0123456789-abcdef",
 
                     ["Jwt:Issuer"] = "DiabetesDiary.Tests",
                     ["Jwt:Audience"] = "DiabetesDiary.Tests",
@@ -46,8 +44,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
 // xUnit создаёт этот объект один раз для класса тестов.
 public sealed class ApiFixture : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _postgres =
-        new PostgreSqlBuilder()
+    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder()
             .WithImage("postgres:16-alpine")
             .WithDatabase("diabetes_diary_tests")
             .WithUsername("test_user")
@@ -63,8 +60,7 @@ public sealed class ApiFixture : IAsyncLifetime
         var connectionString = _postgres.GetConnectionString();
 
         // Применяем настоящие миграции только к контейнерной БД.
-        var options =
-            new DbContextOptionsBuilder<ApplicationDbContext>()
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
                 .UseNpgsql(connectionString)
                 .Options;
 

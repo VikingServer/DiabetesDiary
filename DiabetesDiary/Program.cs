@@ -10,10 +10,36 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using System.Text;
+using DiabetesDiary.Errors;
+using Microsoft.AspNetCore.Mvc;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+    {
+        options.JsonSerializerOptions.Converters.Add(
+            new System.Text.Json.Serialization.JsonStringEnumConverter());
+    })
+    .ConfigureApiBehaviorOptions(options =>
+    {
+        options.InvalidModelStateResponseFactory = context =>
+        {
+            var problem = new ValidationProblemDetails(context.ModelState)
+            {
+                Title = "Ошибка проверки данных.",
+                Status = StatusCodes.Status400BadRequest
+            };
+
+            var result = new BadRequestObjectResult(problem);
+            result.ContentTypes.Add("application/problem+json");
+
+            return result;
+        };
+    });
+
+builder.Services.AddExceptionHandler<ValidationExceptionHandler>();
+builder.Services.AddProblemDetails();
 
 // Swagger
 builder.Services.AddEndpointsApiExplorer();
@@ -106,6 +132,8 @@ builder.Services.AddCors(options =>
 builder.Services.AddScoped<IGlucoseMeasurementRepository, GlucoseMeasurementRepository>();
 builder.Services.AddScoped<IGlucoseMeasurementService, GlucoseMeasurementService>();
 
+builder.Services.AddScoped<IRepository<Meal>, Repository<Meal>>();
+
 builder.Services.AddControllers()
         .AddJsonOptions(options =>
         {
@@ -114,6 +142,7 @@ builder.Services.AddControllers()
         });
 
 var app = builder.Build();
+app.UseExceptionHandler();
 
 app.UseSwagger();
 app.UseSwaggerUI(options =>
