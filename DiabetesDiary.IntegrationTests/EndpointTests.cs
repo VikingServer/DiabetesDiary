@@ -1,0 +1,491 @@
+﻿using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using Xunit;
+
+namespace DiabetesDiary.IntegrationTests;
+
+public sealed class EndpointTests : IClassFixture<ApiFixture>
+{
+    private readonly ApiFixture _fixture;
+
+    private const string TestPassword = "TestPassword123!";
+
+    public EndpointTests(ApiFixture fixture)
+    {
+        _fixture = fixture;
+    }
+
+    // Проверяем и статус, и читаемое сообщение при ошибке.
+    private static async Task ExpectStatusAsync(
+        HttpResponseMessage response,
+        HttpStatusCode expected)
+    {
+        var body = await response.Content.ReadAsStringAsync();
+
+        Assert.True(
+            response.StatusCode == expected,
+            $"Ожидался HTTP {(int)expected}, " +
+            $"получен HTTP {(int)response.StatusCode}.\n{body}");
+    }
+
+    private static async Task<JsonObject> ReadObjectAsync(
+        HttpResponseMessage response)
+    {
+        var body = await response.Content.ReadFromJsonAsync<JsonObject>();
+
+        Assert.NotNull(body);
+
+        return body;
+    }
+
+    // Каждый тест получает собственного пользователя.
+    private async Task<HttpClient> RegisterUserAsync(
+        string? email = null)
+    {
+        var client = _fixture.CreateClient();
+        var suffix = Guid.NewGuid().ToString("N");
+
+        var response = await client.PostAsJsonAsync(
+            "/api/Auth/register",
+            new
+            {
+                userName = $"user{suffix}",
+                email = email ?? $"user{suffix}@example.com",
+                password = TestPassword
+            });
+
+        await ExpectStatusAsync(response, HttpStatusCode.OK);
+
+        var body = await ReadObjectAsync(response);
+        var token = body["token"]!.GetValue<string>();
+
+        Assert.False(string.IsNullOrWhiteSpace(token));
+
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", token);
+
+        return client;
+    }
+
+    private static object Measurement(
+        decimal value = 5.6m,
+        string dateTime = "2026-10-22T05:00:00Z",
+        object? measurementType = null,
+        Guid? mealId = null)
+    {
+        return new
+        {
+            value,
+            measurementType = measurementType ?? "Fasting",
+            dateTime,
+            mealId
+        };
+    }
+
+    private static async Task<Guid> CreateMeasurementAsync(
+        HttpClient client,
+        object request)
+    {
+        var response = await client.PostAsJsonAsync(
+            "/api/glucose-measurements",
+            request);
+
+        await ExpectStatusAsync(response, HttpStatusCode.Created);
+
+        var body = await ReadObjectAsync(response);
+
+        return body["id"]!.GetValue<Guid>();
+    }
+
+    [Fact]
+    public async Task Register_And_Login_ReturnToken()
+    {
+        var email = $"login{Guid.NewGuid():N}@example.com";
+
+        using var client = await RegisterUserAsync(email);
+
+        // Вход проверяем без ранее полученного токена.
+        client.DefaultRequestHeaders.Authorization = null;
+
+        var response = await client.PostAsJsonAsync(
+            "/api/Auth/login",
+            new
+            {
+                email,
+                password = TestPassword
+            });
+
+        await ExpectStatusAsync(response, HttpStatusCode.OK);
+
+        var body = await ReadObjectAsync(response);
+
+        Assert.Equal(email, body["email"]!.GetValue<string>());
+        Assert.False(
+            string.IsNullOrWhiteSpace(
+                body["token"]!.GetValue<string>()));
+    }
+
+    [Fact]
+    public async Task Login_WithWrongPassword_Returns401()
+    {
+        var email = $"wrong{Guid.NewGuid():N}@example.com";
+
+        using var client = await RegisterUserAsync(email);
+        client.DefaultRequestHeaders.Authorization = null;
+
+        var response = await client.PostAsJsonAsync(
+            "/api/Auth/login",
+            new
+            {
+                email,
+                password = "WrongPassword123!"
+            });
+
+        await ExpectStatusAsync(
+            response,
+            HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task Register_WithDifferentEmails_ReturnsDistinctUsers()
+    {
+        var firstEmail = $"first{Guid.NewGuid():N}@example.com";
+        var secondEmail = $"second{Guid.NewGuid():N}@example.com";
+
+        using var first = await RegisterUserAsync(firstEmail);
+        using var second = _fixture.CreateClient();
+
+        var response = await second.PostAsJsonAsync(
+            "/api/Auth/register",
+            new
+            {
+                userName = $"another{Guid.NewGuid():N}",
+                email = secondEmail,
+                password = TestPassword
+            });
+
+        await ExpectStatusAsync(
+            response,
+            HttpStatusCode.OK);
+
+        var registered = await ReadObjectAsync(response);
+        Assert.Equal(secondEmail, registered["email"]!.GetValue<string>());
+        Assert.NotEqual(Guid.Empty, registered["userId"]!.GetValue<Guid>());
+
+        var token = registered["token"]!.GetValue<string>();
+        Assert.False(string.IsNullOrWhiteSpace(token));
+        second.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", token);
+
+        var firstProfileResponse = await first.GetAsync("/api/users/me");
+        var secondProfileResponse = await second.GetAsync("/api/users/me");
+
+        await ExpectStatusAsync(firstProfileResponse, HttpStatusCode.OK);
+        await ExpectStatusAsync(secondProfileResponse, HttpStatusCode.OK);
+
+        var firstProfile = await ReadObjectAsync(firstProfileResponse);
+        var secondProfile = await ReadObjectAsync(secondProfileResponse);
+
+        Assert.Equal(firstEmail, firstProfile["email"]!.GetValue<string>());
+        Assert.Equal(secondEmail, secondProfile["email"]!.GetValue<string>());
+        Assert.Equal(
+            registered["userId"]!.GetValue<Guid>(),
+            secondProfile["id"]!.GetValue<Guid>());
+        Assert.NotEqual(
+            firstProfile["id"]!.GetValue<Guid>(),
+            secondProfile["id"]!.GetValue<Guid>());
+    }
+
+    [Theory]
+    [InlineData("GET", "/api/users/me")]
+    [InlineData("PUT", "/api/users/me/target-range")]
+    [InlineData("GET", "/api/glucose-measurements")]
+    [InlineData("POST", "/api/glucose-measurements")]
+    public async Task ProtectedEndpoint_WithoutToken_Returns401(
+        string method,
+        string path)
+    {
+        using var client = _fixture.CreateClient();
+
+        using var request = new HttpRequestMessage(
+            new HttpMethod(method),
+            path);
+
+        request.Content = JsonContent.Create(new { });
+
+        var response = await client.SendAsync(request);
+
+        await ExpectStatusAsync(
+            response,
+            HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task Profile_ReturnsCurrentUser()
+    {
+        var email = $"profile{Guid.NewGuid():N}@example.com";
+
+        using var client = await RegisterUserAsync(email);
+
+        var response = await client.GetAsync("/api/users/me");
+
+        await ExpectStatusAsync(response, HttpStatusCode.OK);
+
+        var body = await ReadObjectAsync(response);
+
+        Assert.Equal(email, body["email"]!.GetValue<string>());
+        Assert.NotEqual(Guid.Empty, body["id"]!.GetValue<Guid>());
+    }
+
+    [Fact]
+    public async Task TargetRange_Update_IsPersisted()
+    {
+        using var client = await RegisterUserAsync();
+
+        var updateResponse = await client.PutAsJsonAsync(
+            "/api/users/me/target-range",
+            new
+            {
+                targetMin = 4.0m,
+                targetMax = 9.0m
+            });
+
+        await ExpectStatusAsync(
+            updateResponse,
+            HttpStatusCode.OK);
+
+        // Проверяем отдельным запросом, что значения сохранились.
+        var getResponse = await client.GetAsync("/api/users/me");
+
+        await ExpectStatusAsync(getResponse, HttpStatusCode.OK);
+
+        var body = await ReadObjectAsync(getResponse);
+
+        Assert.Equal(4.0m, body["targetMin"]!.GetValue<decimal>());
+        Assert.Equal(9.0m, body["targetMax"]!.GetValue<decimal>());
+    }
+
+    [Theory]
+    [InlineData(4, 9)]
+    [InlineData(5, 10)]
+    public async Task TargetRange_WithValidOrder_IsPersisted(
+        int min,
+        int max)
+    {
+        using var client = await RegisterUserAsync();
+
+        var response = await client.PutAsJsonAsync(
+            "/api/users/me/target-range",
+            new
+            {
+                targetMin = min,
+                targetMax = max
+            });
+
+        await ExpectStatusAsync(
+            response,
+            HttpStatusCode.OK);
+
+        var updated = await ReadObjectAsync(response);
+        Assert.Equal((decimal)min, updated["targetMin"]!.GetValue<decimal>());
+        Assert.Equal((decimal)max, updated["targetMax"]!.GetValue<decimal>());
+
+        var profileResponse = await client.GetAsync("/api/users/me");
+        await ExpectStatusAsync(profileResponse, HttpStatusCode.OK);
+
+        var profile = await ReadObjectAsync(profileResponse);
+        Assert.Equal((decimal)min, profile["targetMin"]!.GetValue<decimal>());
+        Assert.Equal((decimal)max, profile["targetMax"]!.GetValue<decimal>());
+    }
+
+    [Fact]
+    public async Task Measurement_CreateReadUpdateDelete_Works()
+    {
+        using var client = await RegisterUserAsync();
+
+        // Создание.
+        var id = await CreateMeasurementAsync(
+            client,
+            Measurement());
+
+        var path = $"/api/glucose-measurements/{id}";
+
+        // Чтение.
+        var getResponse = await client.GetAsync(path);
+
+        await ExpectStatusAsync(getResponse, HttpStatusCode.OK);
+
+        var created = await ReadObjectAsync(getResponse);
+
+        Assert.Equal(id, created["id"]!.GetValue<Guid>());
+        Assert.Equal(5.6m, created["value"]!.GetValue<decimal>());
+        Assert.Equal(
+            "Fasting",
+            created["measurementType"]!.GetValue<string>());
+
+        // Изменение.
+        var updateResponse = await client.PutAsJsonAsync(
+            path,
+            Measurement(
+                value: 6.1m,
+                measurementType: "BeforeMeal"));
+
+        await ExpectStatusAsync(
+            updateResponse,
+            HttpStatusCode.OK);
+
+        // Повторное чтение проверяет сохранение.
+        var updatedResponse = await client.GetAsync(path);
+
+        await ExpectStatusAsync(
+            updatedResponse,
+            HttpStatusCode.OK);
+
+        var updated = await ReadObjectAsync(updatedResponse);
+
+        Assert.Equal(6.1m, updated["value"]!.GetValue<decimal>());
+        Assert.Equal(
+            "BeforeMeal",
+            updated["measurementType"]!.GetValue<string>());
+
+        // Удаление.
+        var deleteResponse = await client.DeleteAsync(path);
+
+        await ExpectStatusAsync(
+            deleteResponse,
+            HttpStatusCode.NoContent);
+
+        var missingResponse = await client.GetAsync(path);
+
+        await ExpectStatusAsync(
+            missingResponse,
+            HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Measurements_DateFilter_ReturnsMatchingRecords()
+    {
+        using var client = await RegisterUserAsync();
+
+        var firstId = await CreateMeasurementAsync(
+            client,
+            Measurement(
+                dateTime: "2026-10-22T05:00:00Z"));
+
+        await CreateMeasurementAsync(
+            client,
+            Measurement(
+                value: 7.2m,
+                dateTime: "2026-10-22T07:00:00Z"));
+
+        var response = await client.GetAsync(
+            "/api/glucose-measurements" +
+            "?from=2026-10-22T04:00:00Z" +
+            "&to=2026-10-22T06:00:00Z");
+
+        await ExpectStatusAsync(response, HttpStatusCode.OK);
+
+        var items =
+            await response.Content.ReadFromJsonAsync<JsonArray>();
+
+        Assert.NotNull(items);
+        Assert.Single(items);
+        Assert.Equal(firstId, items[0]!["id"]!.GetValue<Guid>());
+    }
+
+    [Fact]
+    public async Task Measurements_OtherUser_CannotAccessRecords()
+    {
+        using var owner = await RegisterUserAsync();
+        using var other = await RegisterUserAsync();
+
+        var id = await CreateMeasurementAsync(
+            owner,
+            Measurement());
+
+        var path = $"/api/glucose-measurements/{id}";
+
+        var listResponse = await other.GetAsync(
+            "/api/glucose-measurements");
+
+        await ExpectStatusAsync(
+            listResponse,
+            HttpStatusCode.OK);
+
+        var items =
+            await listResponse.Content.ReadFromJsonAsync<JsonArray>();
+
+        Assert.NotNull(items);
+        Assert.Empty(items);
+
+        var readResponse = await other.GetAsync(path);
+
+        await ExpectStatusAsync(
+            readResponse,
+            HttpStatusCode.NotFound);
+
+        var updateResponse = await other.PutAsJsonAsync(
+            path,
+            Measurement(value: 8.0m));
+
+        await ExpectStatusAsync(
+            updateResponse,
+            HttpStatusCode.NotFound);
+
+        var deleteResponse = await other.DeleteAsync(path);
+
+        await ExpectStatusAsync(
+            deleteResponse,
+            HttpStatusCode.NotFound);
+
+        // Проверяем, что попытки другого пользователя
+        // не изменили исходную запись.
+        var ownerResponse = await owner.GetAsync(path);
+
+        await ExpectStatusAsync(
+            ownerResponse,
+            HttpStatusCode.OK);
+
+        var body = await ReadObjectAsync(ownerResponse);
+
+        Assert.Equal(5.6m, body["value"]!.GetValue<decimal>());
+    }
+
+    [Theory]
+    [InlineData("Fasting")]
+    [InlineData("BeforeMeal")]
+    [InlineData("AfterMeal")]
+    [InlineData("BeforeSleep")]
+    [InlineData("Night")]
+    [InlineData("Random")]
+    public async Task Measurement_KnownStringType_IsPersisted(string measurementType)
+    {
+        using var client = await RegisterUserAsync();
+
+        var response = await client.PostAsJsonAsync(
+            "/api/glucose-measurements",
+            Measurement(measurementType: measurementType));
+
+        await ExpectStatusAsync(
+            response,
+            HttpStatusCode.Created);
+
+        var created = await ReadObjectAsync(response);
+        var id = created["id"]!.GetValue<Guid>();
+        Assert.NotEqual(Guid.Empty, id);
+        Assert.Equal(measurementType, created["measurementType"]!.GetValue<string>());
+        Assert.Equal(5.6m, created["value"]!.GetValue<decimal>());
+
+        var getResponse = await client.GetAsync($"/api/glucose-measurements/{id}");
+        await ExpectStatusAsync(getResponse, HttpStatusCode.OK);
+
+        var saved = await ReadObjectAsync(getResponse);
+        Assert.Equal(id, saved["id"]!.GetValue<Guid>());
+        Assert.Equal(measurementType, saved["measurementType"]!.GetValue<string>());
+        Assert.Equal(5.6m, saved["value"]!.GetValue<decimal>());
+    }
+
+    // Следующим шагом добавь сюда тесты найденных ошибок.
+}

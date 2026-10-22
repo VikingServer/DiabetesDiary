@@ -31,3 +31,7 @@ TestResults/
 # OS files
 Thumbs.db
 .DS_Store
+
+# Local agent instructions
+ChatGPT/AGENTS.md
+ChatGPT/TODO.md

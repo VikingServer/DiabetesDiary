@@ -17,7 +17,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\DiabetesDiary.Domain\DiabetesDiary.Domain.csproj" />
+    <ProjectReference Include="..\DiabetesDiary.Domain\Domain.csproj" />
   </ItemGroup>
 
 </Project>
