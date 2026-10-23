@@ -12,12 +12,14 @@ using Microsoft.OpenApi.Models;
 using System.Text;
 using DiabetesDiary.Errors;
 using Microsoft.AspNetCore.Mvc;
+using DiabetesDiary.Serialization;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
+        options.JsonSerializerOptions.Converters.Add(new UtcMinuteDateTimeConverter());
         options.JsonSerializerOptions.Converters.Add(
             new System.Text.Json.Serialization.JsonStringEnumConverter());
     })
@@ -46,6 +48,12 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
     options.SwaggerDoc("v1", new OpenApiInfo { Title = "DiabetesDiary API", Version = "v1" });
+    options.MapType<DateTime>(() => new OpenApiSchema
+    {
+        Type = "string",
+        Description = "Дата и время с часовым поясом. Ответ — UTC, без секунд (yyyy-MM-ddTHH:mmZ).",
+        Example = new Microsoft.OpenApi.Any.OpenApiString("2026-10-23T14:30Z")
+    });
 
     options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
     {

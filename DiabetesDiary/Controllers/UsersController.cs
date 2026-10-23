@@ -1,4 +1,4 @@
-using System.Security.Claims;
+﻿using System.Security.Claims;
 using DiabetesDiary.Domain.Entities;
 using DiabetesDiary.Dtos.Users;
 using Microsoft.AspNetCore.Authorization;
@@ -43,7 +43,15 @@ public class UsersController : ControllerBase
         user.TargetMin = request.TargetMin;
         user.TargetMax = request.TargetMax;
 
-        await _userManager.UpdateAsync(user);
+        var result = await _userManager.UpdateAsync(user);
+
+        if (!result.Succeeded)
+        {
+            return Problem(
+                statusCode: StatusCodes.Status500InternalServerError,
+                title: "Не удалось сохранить целевой диапазон.",
+                detail: "Повторите попытку позже.");
+        }
 
         return Ok(new UserProfileResponse(user.Id, user.Email!, user.TargetMin, user.TargetMax));
     }

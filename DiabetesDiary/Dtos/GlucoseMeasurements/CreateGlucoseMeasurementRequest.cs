@@ -8,6 +8,6 @@ public record CreateGlucoseMeasurementRequest(decimal Value, MeasurementType Mea
 {
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
-        return GlucoseMeasurementValidator.Validate(Value, MeasurementType);
+        return GlucoseMeasurementValidator.Validate(Value, MeasurementType, DateTime);
     }
 }

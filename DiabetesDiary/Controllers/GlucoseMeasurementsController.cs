@@ -3,6 +3,7 @@ using DiabetesDiary.Dtos.GlucoseMeasurements;
 using DiabetesDiary.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using DiabetesDiary.Serialization;
 
 namespace DiabetesDiary.Controllers;
 
@@ -22,7 +23,8 @@ public class GlucoseMeasurementsController : ControllerBase
 
     [HttpGet]
     public async Task<ActionResult<IEnumerable<GlucoseMeasurementResponse>>> GetAll(
-        [FromQuery] DateTime? from, [FromQuery] DateTime? to)
+        [FromQuery, ModelBinder(BinderType = typeof(UtcMinuteDateTimeModelBinder))] DateTime? from,
+        [FromQuery, ModelBinder(BinderType = typeof(UtcMinuteDateTimeModelBinder))] DateTime? to)
     {
         var result = await _service.GetAllAsync(CurrentUserId, from, to);
         

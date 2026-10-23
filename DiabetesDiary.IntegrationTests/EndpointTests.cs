@@ -580,6 +580,114 @@ public sealed class EndpointTests : IClassFixture<ApiFixture>
         }
     }
 
+    [Theory]
+    [InlineData("POST", "2026-10-22T00:15+03:00", "2026-10-21T21:15Z")]
+    [InlineData("PUT", "2026-10-22T23:45-03:00", "2026-10-23T02:45Z")]
+    [InlineData("POST", "2026-10-22T05:32:59.1234567Z", "2026-10-22T05:32Z")]
+    [InlineData("PUT", "2026-10-22T05:32Z", "2026-10-22T05:32Z")]
+    public async Task Measurement_DateTime_IsPersistedInUtcWithoutSeconds(string method, string input, string expected)
+    {
+        using var client = await RegisterUserAsync();
+        Guid? id = method == "PUT" ? await CreateMeasurementAsync(client, Measurement()) : null;
+        using var request = new HttpRequestMessage(new HttpMethod(method), 
+            id.HasValue ? $"/api/glucose-measurements/{id}" : "/api/glucose-measurements");
+        
+        request.Content = JsonContent.Create(Measurement(dateTime: input));
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+        await ExpectStatusAsync(response, method == "POST" ? HttpStatusCode.Created : HttpStatusCode.OK);
+        var saved = await ReadObjectAsync(response);
+        Assert.Equal(expected, saved["dateTime"]!.GetValue<string>());
+        id = saved["id"]!.GetValue<Guid>();
+
+        using var readResponse = await client.GetAsync($"/api/glucose-measurements/{id}");
+        await ExpectStatusAsync(readResponse, HttpStatusCode.OK);
+        Assert.Equal(expected, (await ReadObjectAsync(readResponse))["dateTime"]!.GetValue<string>());
+
+        await using var scope = _fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var stored = await db.GlucoseMeasurements.FindAsync(id.Value);
+        
+        Assert.NotNull(stored);
+        Assert.Equal(DateTimeKind.Utc, stored.DateTime.Kind);
+        Assert.Equal(0, stored.DateTime.Ticks % TimeSpan.TicksPerMinute);
+    }
+
+    [Theory]
+    [InlineData("POST", "2026-10-22")]
+    [InlineData("PUT", "2026-10-22T05:00")]
+    [InlineData("POST", "2026-02-30T05:00Z")]
+    [InlineData("PUT", "2026-10-22T25:00Z")]
+    [InlineData("POST", "0001-01-01T00:00Z")]
+    [InlineData("PUT", "")]
+    [InlineData("POST", null)]
+    [InlineData("PUT", null)]
+    public async Task Measurement_InvalidDate_Returns400WithoutChangingRecords(string method, string? input)
+    {
+        using var client = await RegisterUserAsync();
+        Guid? id = method == "PUT" ? await CreateMeasurementAsync(client, Measurement()) : null;
+        var payload = JsonSerializerNode(input);
+        using var request = new HttpRequestMessage(new HttpMethod(method),
+            id.HasValue ? $"/api/glucose-measurements/{id}" : "/api/glucose-measurements");
+        
+        request.Content = JsonContent.Create(payload);
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+        await ExpectStatusAsync(response, HttpStatusCode.BadRequest);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var problem = await ReadObjectAsync(response);
+        Assert.NotEmpty(problem["errors"]!.AsObject());
+        
+        if (id.HasValue)
+        {
+            using var readResponse = await client.GetAsync($"/api/glucose-measurements/{id}");
+            await ExpectStatusAsync(readResponse, HttpStatusCode.OK);
+            var saved = await ReadObjectAsync(readResponse);
+            Assert.Equal("2026-10-22T05:00Z", saved["dateTime"]!.GetValue<string>());
+            Assert.Equal(5.6m, saved["value"]!.GetValue<decimal>());
+        }
+        else
+        {
+            await ExpectNoMeasurementsAsync(client);
+        }
+    }
+
+    private static JsonObject JsonSerializerNode(string? dateTime)
+    {
+        var payload = new JsonObject { ["value"] = 6.1m, ["measurementType"] = "Fasting" };
+        if (dateTime is not null)
+            payload["dateTime"] = dateTime;
+        return payload;
+    }
+
+    [Theory]
+    [InlineData("from", "2026-10-22")]
+    [InlineData("to", "2026-10-22T05:00")]
+    [InlineData("from", "2026-02-30T05:00Z")]
+    [InlineData("to", "")]
+    public async Task Measurements_InvalidDateFilter_Returns400(string field, string input)
+    {
+        using var client = await RegisterUserAsync();
+        using var response = await client.GetAsync($"/api/glucose-measurements?{field}={Uri.EscapeDataString(input)}");
+        await ExpectValidationErrorAsync(response, field, DiabetesDiary.Serialization.UtcMinuteDateTimeConverter.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task Measurements_DateFilters_NormalizeOffsetsAndIncludeBothBoundaries()
+    {
+        using var client = await RegisterUserAsync();
+        var firstId = await CreateMeasurementAsync(client, Measurement(dateTime: "2026-10-21T21:15Z"));
+        var lastId = await CreateMeasurementAsync(client, Measurement(dateTime: "2026-10-21T21:16Z"));
+        await CreateMeasurementAsync(client, Measurement(dateTime: "2026-10-21T21:17Z"));
+        var from = Uri.EscapeDataString("2026-10-22T00:15:59+03:00");
+        var to = Uri.EscapeDataString("2026-10-21T18:16-03:00");
+        using var response = await client.GetAsync($"/api/glucose-measurements?from={from}&to={to}");
+        await ExpectStatusAsync(response, HttpStatusCode.OK);
+        var items = await response.Content.ReadFromJsonAsync<JsonArray>();
+        
+        Assert.NotNull(items);
+        Assert.Equal(new[] { lastId, firstId }, items.Select(item => item!["id"]!.GetValue<Guid>()));
+        Assert.Equal("2026-10-21T21:16Z", items[0]!["dateTime"]!.GetValue<string>());
+    }
+
     private static async Task<JsonObject> ExpectValidationErrorAsync(HttpResponseMessage response, string field, string message)
     {
         await ExpectStatusAsync(response, HttpStatusCode.BadRequest);
@@ -590,6 +698,7 @@ public sealed class EndpointTests : IClassFixture<ApiFixture>
         var messages = problem["errors"]?[field] as JsonArray;
         Assert.NotNull(messages);
         Assert.Contains(message, messages.Select(item => item!.GetValue<string>()));
+        
         return problem;
     }
 
