@@ -81,8 +81,7 @@ builder.Services.AddSwaggerGen(options =>
     });
 });
 
-builder.Services.AddDbContext<ApplicationDbContext>(options =>
-    options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
+builder.Services.AddDbContext<ApplicationDbContext>(options => options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
 
 builder.Services.AddIdentity<ApplicationUser, IdentityRole<Guid>>(options =>
 {
@@ -98,8 +97,7 @@ var jwtKey = jwtSettings["Key"];
 
 if (string.IsNullOrWhiteSpace(jwtKey))
 {
-    throw new InvalidOperationException(
-        "Не задан Jwt:Key. Настройте его через User Secrets.");
+    throw new InvalidOperationException("Не задан Jwt:Key. Настройте его через User Secrets.");
 }
 
 var key = Encoding.UTF8.GetBytes(jwtKey);
@@ -139,6 +137,9 @@ builder.Services.AddCors(options =>
 
 builder.Services.AddScoped<IGlucoseMeasurementRepository, GlucoseMeasurementRepository>();
 builder.Services.AddScoped<IGlucoseMeasurementService, GlucoseMeasurementService>();
+
+builder.Services.AddScoped<IFoodProductRepository, FoodProductRepository>();
+builder.Services.AddScoped<IFoodProductService, FoodProductService>();
 
 builder.Services.AddScoped<IRepository<Meal>, Repository<Meal>>();
 

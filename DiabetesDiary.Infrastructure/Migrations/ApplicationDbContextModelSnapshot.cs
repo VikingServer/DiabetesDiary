@@ -130,6 +130,45 @@ namespace DiabetesDiary.Infrastructure.Migrations
                     b.ToTable("ChangeHistory", (string)null);
                 });
 
+            modelBuilder.Entity("DiabetesDiary.Domain.Entities.FoodProduct", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("CarbsPer100Grams")
+                        .HasPrecision(7, 4)
+                        .HasColumnType("numeric(7,4)");
+
+                    b.Property<bool>("IsArchived")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid?>("OwnerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Source")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnerId", "IsArchived");
+
+                    b.ToTable("FoodProducts", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_FoodProducts_CarbsPer100Grams_Range", "\"CarbsPer100Grams\" >= 0 AND \"CarbsPer100Grams\" <= 100");
+
+                            t.HasCheckConstraint("CK_FoodProducts_Name_NotBlank", "length(btrim(\"Name\")) > 0");
+                        });
+                });
+
             modelBuilder.Entity("DiabetesDiary.Domain.Entities.GlucoseMeasurement", b =>
                 {
                     b.Property<Guid>("Id")
@@ -414,6 +453,16 @@ namespace DiabetesDiary.Infrastructure.Migrations
                     b.HasKey("UserId", "LoginProvider", "Name");
 
                     b.ToTable("AspNetUserTokens", (string)null);
+                });
+
+            modelBuilder.Entity("DiabetesDiary.Domain.Entities.FoodProduct", b =>
+                {
+                    b.HasOne("DiabetesDiary.Domain.Entities.ApplicationUser", "Owner")
+                        .WithMany()
+                        .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Owner");
                 });
 
             modelBuilder.Entity("DiabetesDiary.Domain.Entities.GlucoseMeasurement", b =>

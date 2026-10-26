@@ -8,8 +8,7 @@ namespace DiabetesDiary.Infrastructure.Data;
 public class ApplicationDbContext
     : IdentityDbContext<ApplicationUser, IdentityRole<Guid>, Guid>
 {
-    public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
-        : base(options)
+    public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options) : base(options)
     {
     }
 
@@ -19,6 +18,8 @@ public class ApplicationDbContext
     public DbSet<GlucoseMeasurement> GlucoseMeasurements => Set<GlucoseMeasurement>();
     public DbSet<HbA1cRecord> HbA1cRecords => Set<HbA1cRecord>();
     public DbSet<ChangeHistory> ChangeHistories => Set<ChangeHistory>();
+
+    public DbSet<FoodProduct> FoodProducts => Set<FoodProduct>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
