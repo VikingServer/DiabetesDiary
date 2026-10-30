@@ -107,7 +107,7 @@ public sealed class FoodProductDatabaseTests : IClassFixture<ApiFixture>
         var product = new FoodProduct
         {
             Name = "Тестовый дробный продукт",
-            CarbsPer100Grams = 12.3456m,
+            CarbsPer100Grams = 12.34m,
             Source = "Вымышленные тестовые данные"
         };
 
@@ -118,7 +118,7 @@ public sealed class FoodProductDatabaseTests : IClassFixture<ApiFixture>
 
         var saved = await db.FoodProducts.SingleAsync(p => p.Id == product.Id, ct);
 
-        Assert.Equal(12.3456m, saved.CarbsPer100Grams);
+        Assert.Equal(12.34m, saved.CarbsPer100Grams);
         Assert.Equal(product.Source, saved.Source);
     }
 

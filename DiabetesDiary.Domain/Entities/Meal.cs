@@ -11,6 +11,8 @@ public class Meal
     public decimal CarbsGrams { get; set; }
     public string? Description { get; set; }
     public MealType MealType { get; set; }
+    public decimal CarbsGramsPerBreadUnit { get; set; } = 12m;
+    public ICollection<MealItem> Items { get; set; } = new List<MealItem>();
     public ICollection<InsulinDose> InsulinDoses { get; set; } = new List<InsulinDose>();
     public ICollection<GlucoseMeasurement> GlucoseMeasurements { get; set; } = new List<GlucoseMeasurement>();
 }

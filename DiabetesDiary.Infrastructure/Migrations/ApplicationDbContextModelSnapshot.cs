@@ -137,8 +137,8 @@ namespace DiabetesDiary.Infrastructure.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<decimal>("CarbsPer100Grams")
-                        .HasPrecision(7, 4)
-                        .HasColumnType("numeric(7,4)");
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
 
                     b.Property<bool>("IsArchived")
                         .ValueGeneratedOnAdd()
@@ -303,6 +303,10 @@ namespace DiabetesDiary.Infrastructure.Migrations
                         .HasPrecision(6, 2)
                         .HasColumnType("numeric(6,2)");
 
+                    b.Property<decimal>("CarbsGramsPerBreadUnit")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
+
                     b.Property<DateTime>("DateTime")
                         .HasColumnType("timestamp with time zone");
 
@@ -322,7 +326,70 @@ namespace DiabetesDiary.Infrastructure.Migrations
 
                     b.HasIndex("UserId", "DateTime");
 
-                    b.ToTable("Meals", (string)null);
+                    b.ToTable("Meals", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Meals_CarbsGramsPerBreadUnit", "\"CarbsGramsPerBreadUnit\" = 12");
+
+                            t.HasCheckConstraint("CK_Meals_CarbsGrams_Range", "\"CarbsGrams\" >= 0 AND \"CarbsGrams\" <= 1000");
+                        });
+                });
+
+            modelBuilder.Entity("DiabetesDiary.Domain.Entities.MealItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("CalculationVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("CarbsGrams")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("numeric(6,2)");
+
+                    b.Property<decimal?>("CarbsPer100GramsSnapshot")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
+
+                    b.Property<Guid?>("FoodProductId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("MealId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("NameSnapshot")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime?>("SnapshotCreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal?>("WeightGrams")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("numeric(8,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FoodProductId");
+
+                    b.HasIndex("MealId");
+
+                    b.ToTable("MealItems", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_MealItems_CalculationVersion", "\"CalculationVersion\" = 1");
+
+                            t.HasCheckConstraint("CK_MealItems_CarbsGrams_Range", "\"CarbsGrams\" >= 0 AND \"CarbsGrams\" <= 1000");
+
+                            t.HasCheckConstraint("CK_MealItems_KindFields", "(\r\n    \"Kind\" = 'Product'\r\n    AND \"FoodProductId\" IS NOT NULL\r\n    AND \"SnapshotCreatedAt\" IS NOT NULL\r\n    AND \"WeightGrams\" IS NOT NULL\r\n    AND \"WeightGrams\" > 0\r\n    AND \"WeightGrams\" <= 5000\r\n    AND \"CarbsPer100GramsSnapshot\" IS NOT NULL\r\n    AND \"CarbsPer100GramsSnapshot\" >= 0\r\n    AND \"CarbsPer100GramsSnapshot\" <= 100\r\n)\r\nOR\r\n(\r\n    \"Kind\" = 'ManualCarbs'\r\n    AND \"FoodProductId\" IS NULL\r\n    AND \"SnapshotCreatedAt\" IS NULL\r\n    AND \"WeightGrams\" IS NULL\r\n    AND \"CarbsPer100GramsSnapshot\" IS NULL\r\n)");
+
+                            t.HasCheckConstraint("CK_MealItems_NameSnapshot_NotBlank", "length(btrim(\"NameSnapshot\")) > 0");
+                        });
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", b =>
@@ -493,6 +560,24 @@ namespace DiabetesDiary.Infrastructure.Migrations
                     b.Navigation("Meal");
                 });
 
+            modelBuilder.Entity("DiabetesDiary.Domain.Entities.MealItem", b =>
+                {
+                    b.HasOne("DiabetesDiary.Domain.Entities.FoodProduct", "FoodProduct")
+                        .WithMany()
+                        .HasForeignKey("FoodProductId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("DiabetesDiary.Domain.Entities.Meal", "Meal")
+                        .WithMany("Items")
+                        .HasForeignKey("MealId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("FoodProduct");
+
+                    b.Navigation("Meal");
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
                 {
                     b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", null)
@@ -554,6 +639,8 @@ namespace DiabetesDiary.Infrastructure.Migrations
                     b.Navigation("GlucoseMeasurements");
 
                     b.Navigation("InsulinDoses");
+
+                    b.Navigation("Items");
                 });
 #pragma warning restore 612, 618
         }

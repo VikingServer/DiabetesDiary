@@ -25,7 +25,8 @@ public sealed class FoodProductValidatorTests
     [Theory]
     [InlineData("0", true)]
     [InlineData("100", true)]
-    [InlineData("12.3456", true)]
+    [InlineData("12.34", true)]
+    [InlineData("12.345", false)]
     [InlineData("12.34000", true)]
     [InlineData("-0.0001", false)]
     [InlineData("100.0001", false)]
@@ -90,8 +91,8 @@ public sealed class FoodProductValidatorTests
     public void Requests_AcceptValidData(bool create)
     {
         IValidatableObject request = create
-            ? new CreateFoodProductRequest("Тестовый продукт", 12.3456m)
-            : new UpdateFoodProductRequest("Тестовый продукт", 12.3456m);
+            ? new CreateFoodProductRequest("Тестовый продукт", 12.34m)
+            : new UpdateFoodProductRequest("Тестовый продукт", 12.34m);
 
         var errors = request.Validate(new ValidationContext(request)).ToList();
 

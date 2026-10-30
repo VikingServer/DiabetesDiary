@@ -182,7 +182,7 @@ public sealed class FoodProductsApiTests : IClassFixture<ApiFixture>
         // Создание.
         using var createdResponse = await client.PostAsJsonAsync(
             "/api/food-products",
-            new CreateFoodProductRequest(name, 12.3456m, "Тестовый источник"),
+            new CreateFoodProductRequest(name, 12.34m, "Тестовый источник"),
             ct);
 
         await ExpectStatusAsync(createdResponse, HttpStatusCode.Created);
@@ -193,7 +193,7 @@ public sealed class FoodProductsApiTests : IClassFixture<ApiFixture>
         Assert.NotEqual(Guid.Empty, created.Id);
         Assert.Equal((Guid?)account.UserId, created.OwnerId);
         Assert.Equal(name, created.Name);
-        Assert.Equal(12.3456m, created.CarbsPer100Grams);
+        Assert.Equal(12.34m, created.CarbsPer100Grams);
         Assert.Equal("Тестовый источник", created.Source);
         Assert.False(created.IsArchived);
 
@@ -211,7 +211,7 @@ public sealed class FoodProductsApiTests : IClassFixture<ApiFixture>
         var path = $"/api/food-products/{created.Id}";
 
         // Изменение и очистка источника.
-        using var updatedResponse = await client.PutAsJsonAsync(path, new UpdateFoodProductRequest(name + "-updated", 25.4321m), ct);
+        using var updatedResponse = await client.PutAsJsonAsync(path, new UpdateFoodProductRequest(name + "-updated", 25.43m), ct);
 
         await ExpectStatusAsync(updatedResponse, HttpStatusCode.OK);
 
@@ -220,7 +220,7 @@ public sealed class FoodProductsApiTests : IClassFixture<ApiFixture>
         Assert.NotNull(updated);
         Assert.Equal(created.Id, updated.Id);
         Assert.Equal(name + "-updated", updated.Name);
-        Assert.Equal(25.4321m, updated.CarbsPer100Grams);
+        Assert.Equal(25.43m, updated.CarbsPer100Grams);
         Assert.Null(updated.Source);
         Assert.Equal(created.OwnerId, updated.OwnerId);
         Assert.False(updated.IsArchived);
@@ -330,7 +330,6 @@ public sealed class FoodProductsApiTests : IClassFixture<ApiFixture>
             await ExpectStatusAsync(archiveResponse, HttpStatusCode.NotFound);
         }
 
-        // Даже включение архивных не открывает чужие продукты.
         foreach (var includeArchived in new[] { false, true })
         {
             var list = await otherClient.GetFromJsonAsync<FoodProductListResponse>(
@@ -342,7 +341,6 @@ public sealed class FoodProductsApiTests : IClassFixture<ApiFixture>
             Assert.Empty(list.Items);
         }
 
-        // Неудачные обращения не изменили продукт владельца.
         var saved = await ownerClient.GetFromJsonAsync<FoodProductResponse>($"/api/food-products/{product.Id}", ct);
 
         Assert.Equal(product, saved);
@@ -359,7 +357,7 @@ public sealed class FoodProductsApiTests : IClassFixture<ApiFixture>
         {
             Id = Guid.NewGuid(),
             Name = $"common-{Guid.NewGuid():N}",
-            CarbsPer100Grams = 12.3456m,
+            CarbsPer100Grams = 12.34m,
             Source = "Вымышленные тестовые данные"
         };
 

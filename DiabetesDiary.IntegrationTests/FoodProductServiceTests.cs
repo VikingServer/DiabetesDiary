@@ -22,14 +22,14 @@ public sealed class FoodProductServiceTests
         repository.Setup(r => r.SaveChangesAsync(ct)).ReturnsAsync(1);
 
         var service = new FoodProductService(repository.Object);
-        var request = new CreateFoodProductRequest("  Тестовый продукт  ", 12.3456m, "  Тестовый источник  ");
+        var request = new CreateFoodProductRequest("  Тестовый продукт  ", 12.34m, "  Тестовый источник  ");
 
         var result = await service.CreateAsync(userId, request, ct);
 
         Assert.NotEqual(Guid.Empty, result.Id);
         Assert.Equal((Guid?)userId, result.OwnerId);
         Assert.Equal("Тестовый продукт", result.Name);
-        Assert.Equal(12.3456m, result.CarbsPer100Grams);
+        Assert.Equal(12.34m, result.CarbsPer100Grams);
         Assert.Equal("Тестовый источник", result.Source);
         Assert.False(result.IsArchived);
 
@@ -132,14 +132,14 @@ public sealed class FoodProductServiceTests
         repository.Setup(r => r.SaveChangesAsync(ct)).ReturnsAsync(1);
 
         var service = new FoodProductService(repository.Object);
-        var request = new UpdateFoodProductRequest("  Новое название  ", 25.4321m);
+        var request = new UpdateFoodProductRequest("  Новое название  ", 25.43m);
 
         var result = await service.UpdateAsync(product.Id, userId, request, ct);
 
         Assert.NotNull(result);
         Assert.Equal(product.Id, result.Id);
         Assert.Equal("Новое название", result.Name);
-        Assert.Equal(25.4321m, result.CarbsPer100Grams);
+        Assert.Equal(25.43m, result.CarbsPer100Grams);
         Assert.Null(result.Source);
         Assert.Equal((Guid?)userId, result.OwnerId);
         Assert.Equal(archived, result.IsArchived);
@@ -225,7 +225,7 @@ public sealed class FoodProductServiceTests
         {
             Id = Guid.NewGuid(),
             Name = "Тестовый продукт",
-            CarbsPer100Grams = 12.3456m,
+            CarbsPer100Grams = 12.34m,
             OwnerId = userId,
             Source = "Тестовый источник",
             IsArchived = true

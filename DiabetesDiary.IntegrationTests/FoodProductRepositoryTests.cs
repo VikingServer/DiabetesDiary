@@ -163,7 +163,7 @@ public sealed class FoodProductRepositoryTests : IClassFixture<ApiFixture>
         {
             Id = Guid.NewGuid(),
             Name = data.Prefix + "new",
-            CarbsPer100Grams = 12.3456m,
+            CarbsPer100Grams = 12.34m,
             OwnerId = data.UserId
         };
 
@@ -175,7 +175,7 @@ public sealed class FoodProductRepositoryTests : IClassFixture<ApiFixture>
         var saved = await repository.GetAvailableByIdAsync(product.Id, data.UserId, ct);
 
         Assert.NotNull(saved);
-        Assert.Equal(12.3456m, saved.CarbsPer100Grams);
+        Assert.Equal(12.34m, saved.CarbsPer100Grams);
         Assert.Equal((Guid?)data.UserId, saved.OwnerId);
 
         var owned = await repository.GetOwnedByIdAsync(product.Id, data.UserId, ct);
@@ -183,7 +183,7 @@ public sealed class FoodProductRepositoryTests : IClassFixture<ApiFixture>
         Assert.NotNull(owned);
 
         owned.Name = data.Prefix + "updated";
-        owned.CarbsPer100Grams = 25.4321m;
+        owned.CarbsPer100Grams = 25.43m;
         owned.Source = "Тестовые данные";
         owned.IsArchived = true;
 
@@ -195,7 +195,7 @@ public sealed class FoodProductRepositoryTests : IClassFixture<ApiFixture>
 
         Assert.NotNull(updated);
         Assert.Equal(data.Prefix + "updated", updated.Name);
-        Assert.Equal(25.4321m, updated.CarbsPer100Grams);
+        Assert.Equal(25.43m, updated.CarbsPer100Grams);
         Assert.Equal("Тестовые данные", updated.Source);
         Assert.True(updated.IsArchived);
     }

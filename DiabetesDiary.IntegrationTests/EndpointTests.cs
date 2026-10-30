@@ -542,7 +542,17 @@ public sealed class EndpointTests : IClassFixture<ApiFixture>
                 UserId = profile["id"]!.GetValue<Guid>(),
                 DateTime = new DateTime(2026, 10, 22, 4, 0, 0, DateTimeKind.Utc),
                 CarbsGrams = 30m,
-                MealType = MealType.Breakfast
+                MealType = MealType.Breakfast,
+                Items = new List<MealItem>
+                {
+                    new()
+                    {
+                        Kind = MealItemKind.ManualCarbs,
+                        NameSnapshot = "Тестовые ручные углеводы",
+                        CarbsGrams = 30m,
+                        CalculationVersion = 1
+                    }
+                }
             });
             await db.SaveChangesAsync(cancellationToken);
         }

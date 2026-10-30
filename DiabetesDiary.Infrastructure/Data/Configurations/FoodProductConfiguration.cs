@@ -23,7 +23,7 @@ public class FoodProductConfiguration : IEntityTypeConfiguration<FoodProduct>
 
         builder.Property(p => p.Name).IsRequired().HasMaxLength(200);
 
-        builder.Property(p => p.CarbsPer100Grams).HasPrecision(7, 4).IsRequired();
+        builder.Property(p => p.CarbsPer100Grams).HasPrecision(5, 2).IsRequired();
 
         builder.Property(p => p.Source).HasMaxLength(500);
 

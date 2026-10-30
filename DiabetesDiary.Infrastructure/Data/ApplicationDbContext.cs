@@ -13,6 +13,7 @@ public class ApplicationDbContext
     }
 
     public DbSet<Meal> Meals => Set<Meal>();
+    public DbSet<MealItem> MealItems => Set<MealItem>();
     public DbSet<InsulinType> InsulinTypes => Set<InsulinType>();
     public DbSet<InsulinDose> InsulinDoses => Set<InsulinDose>();
     public DbSet<GlucoseMeasurement> GlucoseMeasurements => Set<GlucoseMeasurement>();
