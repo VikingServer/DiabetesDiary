@@ -36,3 +36,7 @@ Thumbs.db
 ChatGPT/AGENTS.md
 ChatGPT/TODO.md
 ChatGPT/NutritionDesign.md
+
+# Local development launcher
+/Start-Dev.cmd
+/Start-Dev.ps1

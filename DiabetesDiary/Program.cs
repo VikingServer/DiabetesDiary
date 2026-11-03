@@ -20,8 +20,8 @@ builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
         options.JsonSerializerOptions.Converters.Add(new UtcMinuteDateTimeConverter());
-        options.JsonSerializerOptions.Converters.Add(
-            new System.Text.Json.Serialization.JsonStringEnumConverter());
+        options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
+        options.JsonSerializerOptions.AllowOutOfOrderMetadataProperties = true;
     })
     .ConfigureApiBehaviorOptions(options =>
     {
@@ -140,6 +140,8 @@ builder.Services.AddScoped<IGlucoseMeasurementService, GlucoseMeasurementService
 
 builder.Services.AddScoped<IFoodProductRepository, FoodProductRepository>();
 builder.Services.AddScoped<IFoodProductService, FoodProductService>();
+
+builder.Services.AddScoped<IMealRepository, MealRepository>();
 
 builder.Services.AddScoped<IRepository<Meal>, Repository<Meal>>();
 
