@@ -10,13 +10,9 @@ public class FoodProductConfiguration : IEntityTypeConfiguration<FoodProduct>
     {
         builder.ToTable("FoodProducts", table =>
         {
-            table.HasCheckConstraint(
-                "CK_FoodProducts_Name_NotBlank",
-                "length(btrim(\"Name\")) > 0");
+            table.HasCheckConstraint("CK_FoodProducts_Name_NotBlank", "length(btrim(\"Name\")) > 0");
 
-            table.HasCheckConstraint(
-                "CK_FoodProducts_CarbsPer100Grams_Range",
-                "\"CarbsPer100Grams\" >= 0 AND \"CarbsPer100Grams\" <= 100");
+            table.HasCheckConstraint("CK_FoodProducts_CarbsPer100Grams_Range", "\"CarbsPer100Grams\" >= 0 AND \"CarbsPer100Grams\" <= 100");
         });
 
         builder.HasKey(p => p.Id);

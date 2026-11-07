@@ -12,8 +12,7 @@ public sealed record CreateMealRequest(
     [property: JsonRequired] IReadOnlyList<CreateMealItemRequest?>? Items,
     string? Description = null) : IValidatableObject
 {
-    public IEnumerable<ValidationResult> Validate(
-        ValidationContext validationContext)
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         return MealValidator.Validate(this);
     }

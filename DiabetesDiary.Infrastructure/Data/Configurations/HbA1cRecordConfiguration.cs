@@ -12,11 +12,9 @@ public class HbA1cRecordConfiguration : IEntityTypeConfiguration<HbA1cRecord>
 
         builder.HasKey(h => h.Id);
 
-        builder.Property(h => h.Value)
-            .HasPrecision(3, 1);
+        builder.Property(h => h.Value).HasPrecision(3, 1);
 
-        builder.Property(h => h.Notes)
-            .HasMaxLength(500);
+        builder.Property(h => h.Notes).HasMaxLength(500);
 
         builder.HasIndex(h => new { h.UserId, h.TestDate });
     }

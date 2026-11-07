@@ -1,70 +1,162 @@
 ﻿using System.ComponentModel.DataAnnotations;
+using DiabetesDiary.Domain.Enums;
 using DiabetesDiary.Dtos.Meals;
 
 namespace DiabetesDiary.Validation;
 
 public static class MealValidator
 {
+    public static IEnumerable<ValidationResult> Validate(UpdateMealRequest request)
+    {
+        var items = request.Items;
+
+        var mealErrors = ValidateMeal(request.DateTime, request.MealType, request.Description, items);
+
+        if (items is null || !HasValidItemCount(items.Count))
+            return mealErrors;
+
+        var itemErrors = ValidateUpdateItems(items);
+
+        return mealErrors.Concat(itemErrors);
+    }
+
     public static IEnumerable<ValidationResult> Validate(CreateMealRequest request)
     {
-        if (request.DateTime == default || request.DateTime.Kind != DateTimeKind.Utc)
-            yield return Error("Укажите дату и время приёма пищи с часовым поясом.", "dateTime");
+        var items = request.Items;
 
-        if (!Enum.IsDefined(request.MealType))
-            yield return Error("Указан недопустимый тип приёма пищи.", "mealType");
+        var mealErrors = ValidateMeal(
+            request.DateTime, request.MealType, request.Description, items);
 
-        if (request.Description is { Length: > 500 })
-            yield return Error("Описание не должно превышать 500 символов.", "description");
+        if (items is null || !HasValidItemCount(items.Count))
+            return mealErrors;
 
-        if (request.Items is null || request.Items.Count < 1 || request.Items.Count > 100)
+        var itemErrors = ValidateCreateItems(items);
+
+        return mealErrors.Concat(itemErrors);
+    }
+
+    private static IEnumerable<ValidationResult> ValidateCreateItems(IReadOnlyList<CreateMealItemRequest?> items)
+    {
+        for (var index = 0; index < items.Count; index++)
         {
-            yield return Error("Приём пищи должен содержать от 1 до 100 строк.", "items");
-
-            yield break;
-        }
-
-        for (var index = 0; index < request.Items.Count; index++)
-        {
+            var item = items[index];
             var prefix = $"items[{index}]";
 
-            switch (request.Items[index])
+            if (item is null)
             {
-                case null:
-                    yield return Error("Укажите строку приёма пищи.", prefix);
-                    break;
+                yield return MissingMealItemError(prefix);
+                continue;
+            }
 
-                case CreateProductMealItemRequest product:
-                    if (product.FoodProductId == Guid.Empty)
-                        yield return Error("Укажите продукт.", $"{prefix}.foodProductId");
-
-                    if (product.WeightGrams < 0.01m || product.WeightGrams > 5000m)
-                        yield return Error("Вес должен быть от 0,01 до 5000 г.", $"{prefix}.weightGrams");
-                    else if (!HasValidPrecision(product.WeightGrams))
-                        yield return Error("Вес допускает не более двух знаков после запятой.", $"{prefix}.weightGrams");
-
-                    break;
-
-                case CreateManualCarbsMealItemRequest manual:
-                    if (string.IsNullOrWhiteSpace(manual.Name))
-                        yield return Error("Укажите название ручной строки.", $"{prefix}.name");
-                    else if (manual.Name.Length > 200)
-                        yield return Error("Название не должно превышать 200 символов.", $"{prefix}.name");
-
-                    if (manual.CarbsGrams < 0m || manual.CarbsGrams > 1000m)
-                        yield return Error("Углеводы должны быть от 0 до 1000 г.", $"{prefix}.carbsGrams");
-                    else if (!HasValidPrecision(manual.CarbsGrams))
-                        yield return Error("Углеводы допускают не более двух знаков после запятой.", $"{prefix}.carbsGrams");
-
-                    break;
-
-                default:
-                    yield return Error("Укажите kind: Product или ManualCarbs.", $"{prefix}.kind");
-                    break;
+            foreach (var error in ValidateCreateItem(item, prefix))
+            {
+                yield return error;
             }
         }
     }
 
+    private static IEnumerable<ValidationResult> ValidateMeal<TItem>(DateTime dateTime, MealType mealType, string? description, IReadOnlyList<TItem?>? items)
+    {
+        if (dateTime == default || dateTime.Kind != DateTimeKind.Utc)
+            yield return Error("Укажите дату и время приёма пищи с часовым поясом.", "dateTime");
+
+        if (!Enum.IsDefined(mealType))
+            yield return Error("Указан недопустимый тип приёма пищи.", "mealType");
+
+        if (description is { Length: > 500 })
+            yield return Error("Описание не должно превышать 500 символов.", "description");
+
+        if (items is null || !HasValidItemCount(items.Count))
+            yield return Error("Приём пищи должен содержать от 1 до 100 строк.", "items");
+    }
+
+    private static IEnumerable<ValidationResult> ValidateUpdateItems(IReadOnlyList<UpdateMealItemRequest?> items)
+    {
+        var seenIds = new HashSet<Guid>();
+
+        for (var index = 0; index < items.Count; index++)
+        {
+            var item = items[index];
+            var prefix = $"items[{index}]";
+
+            if (item is null)
+            {
+                yield return MissingMealItemError(prefix);
+                continue;
+            }
+
+            foreach (var error in ValidateUpdateItem(item, prefix, seenIds))
+            {
+                yield return error;
+            }
+        }
+    }
+
+    private static bool HasValidItemCount(int count) => count is >= 1 and <= 100;
+
+    private static IEnumerable<ValidationResult> ValidateCreateItem(CreateMealItemRequest item, string prefix)
+    {
+        return item switch
+        {
+            CreateProductMealItemRequest product => ValidateProduct(product.FoodProductId, product.WeightGrams, prefix),
+            CreateManualCarbsMealItemRequest manual => ValidateManualCarbs(manual.Name, manual.CarbsGrams, prefix),
+            _ => new[] { InvalidKind(prefix) }
+        };
+    }
+
+    private static IEnumerable<ValidationResult> ValidateUpdateItem(UpdateMealItemRequest item, string prefix, HashSet<Guid> seenIds)
+    {
+        if (item.Id is Guid id)
+        {
+            if (id == Guid.Empty)
+                yield return Error("Укажите непустой идентификатор строки.", $"{prefix}.id");
+            else if (!seenIds.Add(id))
+                yield return Error("Идентификатор строки уже указан в запросе.", $"{prefix}.id");
+        }
+
+        var errors = item switch
+        {
+            UpdateProductMealItemRequest product => ValidateProduct(product.FoodProductId, product.WeightGrams, prefix),
+            UpdateManualCarbsMealItemRequest manual => ValidateManualCarbs(manual.Name, manual.CarbsGrams, prefix),
+            _ => new[] { InvalidKind(prefix) }
+        };
+
+        foreach (var error in errors)
+            yield return error;
+    }
+
+    private static IEnumerable<ValidationResult> ValidateProduct(Guid foodProductId, decimal weightGrams, string prefix)
+    {
+        if (foodProductId == Guid.Empty)
+            yield return Error("Укажите продукт.", $"{prefix}.foodProductId");
+
+        if (weightGrams < 0.01m || weightGrams > 5000m)
+            yield return Error("Вес должен быть от 0,01 до 5000 г.", $"{prefix}.weightGrams");
+        else if (!HasValidPrecision(weightGrams))
+            yield return Error("Вес допускает не более двух знаков после запятой.", $"{prefix}.weightGrams");
+    }
+
+    private static IEnumerable<ValidationResult> ValidateManualCarbs(string? name, decimal carbsGrams, string prefix)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            yield return Error("Укажите название строки ввода.", $"{prefix}.name");
+        else if (name.Length > 200)
+            yield return Error("Название не должно превышать 200 символов.", $"{prefix}.name");
+
+        if (carbsGrams < 0m || carbsGrams > 1000m)
+            yield return Error("Углеводы должны быть от 0 до 1000 г.", $"{prefix}.carbsGrams");
+        else if (!HasValidPrecision(carbsGrams))
+            yield return Error("Углеводы допускают не более двух знаков после запятой.", $"{prefix}.carbsGrams");
+    }
+
+    private static ValidationResult MissingMealItemError(string prefix)
+    {
+        return Error("Укажите строку приёма пищи.", prefix);
+    }
+
     private static bool HasValidPrecision(decimal value) => decimal.Round(value, 2) == value;
+
+    private static ValidationResult InvalidKind(string prefix) => Error("Укажите kind: Product или ManualCarbs.", $"{prefix}.kind");
 
     private static ValidationResult Error(string message, string field) => new(message, new[] { field });
 }

@@ -142,6 +142,7 @@ builder.Services.AddScoped<IFoodProductRepository, FoodProductRepository>();
 builder.Services.AddScoped<IFoodProductService, FoodProductService>();
 
 builder.Services.AddScoped<IMealRepository, MealRepository>();
+builder.Services.AddScoped<IMealService, MealService>();
 
 builder.Services.AddScoped<IRepository<Meal>, Repository<Meal>>();
 

@@ -12,17 +12,11 @@ public class InsulinDoseConfiguration : IEntityTypeConfiguration<InsulinDose>
 
         builder.HasKey(d => d.Id);
 
-        builder.Property(d => d.Units)
-            .HasPrecision(4, 1);
+        builder.Property(d => d.Units).HasPrecision(4, 1);
 
-        builder.Property(d => d.DoseKind)
-            .HasConversion<string>()
-            .HasMaxLength(20);
+        builder.Property(d => d.DoseKind).HasConversion<string>().HasMaxLength(20);
 
-        builder.HasOne(d => d.InsulinType)
-            .WithMany(t => t.InsulinDoses)
-            .HasForeignKey(d => d.InsulinTypeId)
-            .OnDelete(DeleteBehavior.Restrict); // нельзя удалить тип инсулина, если есть дозы
+        builder.HasOne(d => d.InsulinType).WithMany(t => t.InsulinDoses).HasForeignKey(d => d.InsulinTypeId).OnDelete(DeleteBehavior.Restrict);
 
         builder.HasOne(d => d.Meal)
             .WithMany(m => m.InsulinDoses)

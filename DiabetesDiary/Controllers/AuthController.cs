@@ -33,9 +33,7 @@ public class AuthController : ControllerBase
         var result = await _userManager.CreateAsync(user, request.Password);
 
         if (!result.Succeeded)
-        {
             return BadRequest(result.Errors.Select(e => e.Description));
-        }
 
         var token = _tokenService.GenerateToken(user);
         return Ok(new AuthResponse(token, user.Email!, user.Id));
@@ -46,15 +44,11 @@ public class AuthController : ControllerBase
     {
         var user = await _userManager.FindByEmailAsync(request.Email);
         if (user is null)
-        {
             return Unauthorized("Неверный email или пароль");
-        }
 
         var isPasswordValid = await _userManager.CheckPasswordAsync(user, request.Password);
         if (!isPasswordValid)
-        {
             return Unauthorized("Неверный email или пароль");
-        }
 
         var token = _tokenService.GenerateToken(user);
         return Ok(new AuthResponse(token, user.Email!, user.Id));

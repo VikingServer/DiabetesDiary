@@ -12,12 +12,9 @@ public class GlucoseMeasurementConfiguration : IEntityTypeConfiguration<GlucoseM
 
         builder.HasKey(g => g.Id);
 
-        builder.Property(g => g.Value)
-            .HasPrecision(4, 1);
+        builder.Property(g => g.Value).HasPrecision(4, 1);
 
-        builder.Property(g => g.MeasurementType)
-            .HasConversion<string>()
-            .HasMaxLength(20);
+        builder.Property(g => g.MeasurementType).HasConversion<string>().HasMaxLength(20);
 
         builder.HasOne(g => g.Meal)
             .WithMany(m => m.GlucoseMeasurements)

@@ -12,13 +12,9 @@ public class InsulinTypeConfiguration : IEntityTypeConfiguration<InsulinType>
 
         builder.HasKey(i => i.Id);
 
-        builder.Property(i => i.Name)
-            .IsRequired()
-            .HasMaxLength(100);
+        builder.Property(i => i.Name).IsRequired().HasMaxLength(100);
 
-        builder.Property(i => i.Kind)
-            .HasConversion<string>()
-            .HasMaxLength(20);
+        builder.Property(i => i.Kind).HasConversion<string>().HasMaxLength(20);
 
         builder.HasIndex(i => i.Name).IsUnique();
     }

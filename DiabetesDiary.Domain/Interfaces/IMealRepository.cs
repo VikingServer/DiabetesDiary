@@ -21,4 +21,6 @@ public interface IMealRepository
     void Delete(Meal meal);
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
+
+    void AddItem(MealItem item);
 }

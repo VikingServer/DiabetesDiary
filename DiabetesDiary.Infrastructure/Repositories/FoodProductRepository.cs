@@ -15,10 +15,10 @@ public class FoodProductRepository : IFoodProductRepository
     }
 
     public async Task<(IReadOnlyList<FoodProduct> Items, int TotalCount)> GetAvailableAsync(Guid userId, string? search = null,
-        bool includeArchived = false,
-        int skip = 0,
-        int take = 20,
-        CancellationToken cancellationToken = default)
+                       bool includeArchived = false,
+                       int skip = 0,
+                       int take = 20,
+                       CancellationToken cancellationToken = default)
     {
         if (skip < 0)
             throw new ArgumentOutOfRangeException(nameof(skip));

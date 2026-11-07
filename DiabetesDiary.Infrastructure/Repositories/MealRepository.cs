@@ -43,9 +43,7 @@ public class MealRepository : IMealRepository
     public async Task<Meal?> GetByIdForUserAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
         return await _context.Meals.AsNoTracking().Include(m => m.Items)
-            .SingleOrDefaultAsync(
-                m => m.Id == id && m.UserId == userId,
-                cancellationToken);
+                                   .SingleOrDefaultAsync(m => m.Id == id && m.UserId == userId, cancellationToken);
     }
 
     public async Task<Meal?> GetOwnedByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
@@ -66,5 +64,10 @@ public class MealRepository : IMealRepository
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         return await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    public void AddItem(MealItem item)
+    {
+        _context.MealItems.Add(item);
     }
 }
