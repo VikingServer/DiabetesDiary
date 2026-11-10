@@ -134,7 +134,7 @@ public sealed class FoodProductRepositoryTests : IClassFixture<ApiFixture>
 
         Assert.Equal(4, page.TotalCount);
 
-        var expectedIds = new[]{data.Products[1].Id, data.Products[2].Id};
+        var expectedIds = new[] { data.Products[1].Id, data.Products[2].Id };
 
         Assert.Equal(expectedIds, page.Items.Select(p => p.Id).ToArray());
 

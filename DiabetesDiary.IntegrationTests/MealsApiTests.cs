@@ -33,7 +33,7 @@ public sealed class MealsApiTests : IClassFixture<ApiFixture>
         using var request = new HttpRequestMessage(new HttpMethod(method), "/api/meals" + suffix.Replace("{id}", Guid.NewGuid().ToString()));
         if (method is "POST" or "PUT")
             request.Content = JsonContent.Create(Body(Manual()));
-        
+
         using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
         await ExpectStatusAsync(response, HttpStatusCode.Unauthorized);
     }
@@ -48,7 +48,7 @@ public sealed class MealsApiTests : IClassFixture<ApiFixture>
         await ExpectStatusAsync(createdResponse, HttpStatusCode.Created);
         var created = await createdResponse.Content.ReadFromJsonAsync<JsonElement>(ct);
         var id = created.GetProperty("id").GetGuid();
-        
+
         Assert.NotEqual(Guid.Empty, id);
         Assert.Equal("2026-11-03T12:30Z", created.GetProperty("dateTime").GetString());
         Assert.Equal("Lunch", created.GetProperty("mealType").GetString());
@@ -56,26 +56,26 @@ public sealed class MealsApiTests : IClassFixture<ApiFixture>
         Assert.Equal(24m, created.GetProperty("carbsGrams").GetDecimal());
         Assert.Equal(12m, created.GetProperty("carbsGramsPerBreadUnit").GetDecimal());
         Assert.Equal(2m, created.GetProperty("breadUnits").GetDecimal());
-        
+
         var item = Assert.Single(created.GetProperty("items").EnumerateArray());
-        
+
         Assert.NotEqual(Guid.Empty, item.GetProperty("id").GetGuid());
         Assert.Equal("ManualCarbs", item.GetProperty("kind").GetString());
         Assert.Equal("Ручной ввод", item.GetProperty("nameSnapshot").GetString());
         Assert.Equal(24m, item.GetProperty("carbsGrams").GetDecimal());
         Assert.Equal(1, item.GetProperty("calculationVersion").GetInt32());
-        
+
         foreach (var field in new[] { "foodProductId", "snapshotCreatedAt", "weightGrams", "carbsPer100GramsSnapshot" })
             Assert.Equal(JsonValueKind.Null, item.GetProperty(field).ValueKind);
 
         Assert.NotNull(createdResponse.Headers.Location);
-        
+
         using var readResponse = await client.GetAsync(createdResponse.Headers.Location, ct);
         await ExpectStatusAsync(readResponse, HttpStatusCode.OK);
         var read = await readResponse.Content.ReadFromJsonAsync<JsonElement>(ct);
         AssertSameMeal(created, read);
         var list = await GetJsonAsync(client, "/api/meals");
-        
+
         Assert.Equal(1, list.GetProperty("totalCount").GetInt32());
         Assert.Equal(id, Assert.Single(list.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
 
@@ -90,16 +90,16 @@ public sealed class MealsApiTests : IClassFixture<ApiFixture>
 
         using var deleted = await client.DeleteAsync($"/api/meals/{id}", ct);
         await ExpectStatusAsync(deleted, HttpStatusCode.NoContent);
-        
+
         Assert.Empty(await deleted.Content.ReadAsByteArrayAsync(ct));
-        
+
         using var missing = await client.GetAsync($"/api/meals/{id}", ct);
         await ExpectStatusAsync(missing, HttpStatusCode.NotFound);
         using var repeated = await client.DeleteAsync($"/api/meals/{id}", ct);
         await ExpectStatusAsync(repeated, HttpStatusCode.NotFound);
         await using var check = _fixture.Factory.Services.CreateAsyncScope();
         var checkDb = check.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        
+
         Assert.False(await checkDb.Meals.AnyAsync(m => m.Id == id, ct));
         Assert.False(await checkDb.MealItems.AnyAsync(i => i.MealId == id, ct));
     }
@@ -116,26 +116,26 @@ public sealed class MealsApiTests : IClassFixture<ApiFixture>
         var created = await CreateAsync(client, Body(Product(product.Id), Manual(6m)));
         var after = DateTime.UtcNow;
         var id = created.GetProperty("id").GetGuid();
-        
+
         Assert.Equal(36m, created.GetProperty("carbsGrams").GetDecimal());
         Assert.Equal(3m, created.GetProperty("breadUnits").GetDecimal());
-        
+
         var item = Assert.Single(created.GetProperty("items").EnumerateArray(),
             i => i.GetProperty("kind").GetString() == "Product");
-        
+
         Assert.Equal(product.Id, item.GetProperty("foodProductId").GetGuid());
         Assert.Equal(product.Name, item.GetProperty("nameSnapshot").GetString());
         Assert.Equal(150m, item.GetProperty("weightGrams").GetDecimal());
         Assert.Equal(20m, item.GetProperty("carbsPer100GramsSnapshot").GetDecimal());
         Assert.Equal(30m, item.GetProperty("carbsGrams").GetDecimal());
         Assert.Equal(1, item.GetProperty("calculationVersion").GetInt32());
-        
+
         var snapshotText = item.GetProperty("snapshotCreatedAt").GetString();
-        
+
         Assert.NotNull(snapshotText);
-        
+
         var snapshot = DateTimeOffset.Parse(snapshotText, System.Globalization.CultureInfo.InvariantCulture);
-        
+
         Assert.Equal(TimeSpan.Zero, snapshot.Offset);
         Assert.Equal(0L, snapshot.Ticks % TimeSpan.TicksPerMinute);
         Assert.InRange(snapshot.UtcDateTime, before.AddTicks(-(before.Ticks % TimeSpan.TicksPerMinute)), after);
@@ -155,7 +155,7 @@ public sealed class MealsApiTests : IClassFixture<ApiFixture>
         await using var check = _fixture.Factory.Services.CreateAsyncScope();
         var checkDb = check.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var saved = await checkDb.Meals.AsNoTracking().Include(m => m.Items).SingleAsync(m => m.Id == id, TestContext.Current.CancellationToken);
-        
+
         Assert.Equal(36m, saved.CarbsGrams);
         Assert.Equal(saved.CarbsGrams, saved.Items.Sum(i => i.CarbsGrams));
         Assert.Equal(20m, Assert.Single(saved.Items, i => i.Kind == MealItemKind.Product).CarbsPer100GramsSnapshot);
@@ -170,7 +170,7 @@ public sealed class MealsApiTests : IClassFixture<ApiFixture>
         using var otherClient = other.Client;
         var created = await CreateAsync(ownerClient, Body(Manual()));
         var id = created.GetProperty("id").GetGuid();
-        
+
         foreach (var inaccessibleId in new[] { id, Guid.NewGuid() })
         {
             using var read = await otherClient.GetAsync($"/api/meals/{inaccessibleId}", TestContext.Current.CancellationToken);
@@ -179,10 +179,10 @@ public sealed class MealsApiTests : IClassFixture<ApiFixture>
             await ExpectStatusAsync(delete, HttpStatusCode.NotFound);
         }
         var list = await GetJsonAsync(otherClient, "/api/meals");
-        
+
         Assert.Equal(0, list.GetProperty("totalCount").GetInt32());
         Assert.Empty(list.GetProperty("items").EnumerateArray());
-        
+
         var unchanged = await GetJsonAsync(ownerClient, $"/api/meals/{id}");
         AssertSameMeal(created, unchanged);
     }
@@ -222,17 +222,17 @@ public sealed class MealsApiTests : IClassFixture<ApiFixture>
         var account = await RegisterAsync();
         using var client = account.Client;
         var ids = new List<Guid>();
-        
+
         foreach (var date in new[] { "2026-11-03T12:29Z", "2026-11-03T12:30Z", "2026-11-03T12:30Z", "2026-11-03T12:31Z" })
         {
             var meal = await CreateAsync(client, BodyAt(date, Manual()));
             ids.Add(meal.GetProperty("id").GetGuid());
-        
+
         }
         var boundaryIds = ids.Skip(1).Take(2).OrderBy(id => id).ToArray();
         const string path = "/api/meals?from=2026-11-03T15:30:59%2B03:00&to=2026-11-03T12:30:01Z";
         var actual = new List<Guid>();
-        
+
         for (var skip = 0; skip < 2; skip++)
         {
             var page = await GetJsonAsync(client, path + $"&skip={skip}&take=1");
@@ -241,17 +241,17 @@ public sealed class MealsApiTests : IClassFixture<ApiFixture>
             Assert.Equal(1, page.GetProperty("take").GetInt32());
             actual.Add(Assert.Single(page.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
         }
-        
+
         Assert.Equal(boundaryIds, actual.ToArray());
-        
+
         var empty = await GetJsonAsync(client, path + "&skip=2&take=1");
-        
+
         Assert.Equal(2, empty.GetProperty("totalCount").GetInt32());
         Assert.Empty(empty.GetProperty("items").EnumerateArray());
-        
+
         var all = await GetJsonAsync(client, "/api/meals");
         var expected = new[] { ids[3] }.Concat(boundaryIds).Append(ids[0]);
-        
+
         Assert.Equal(4, all.GetProperty("totalCount").GetInt32());
         Assert.Equal(expected, all.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetGuid()));
         foreach (var query in new[] { "from=2026-11-03T12:30Z", "to=2026-11-03T12:30Z" })
@@ -327,13 +327,20 @@ public sealed class MealsApiTests : IClassFixture<ApiFixture>
         var mealId = meal.GetProperty("id").GetGuid();
         var measurement = new GlucoseMeasurement
         {
-            Id = Guid.NewGuid(), UserId = account.UserId, MealId = mealId,
-            DateTime = DateTime.UtcNow, Value = 5.5m
+            Id = Guid.NewGuid(),
+            UserId = account.UserId,
+            MealId = mealId,
+            DateTime = DateTime.UtcNow,
+            Value = 5.5m
         };
         var dose = new InsulinDose
         {
-            Id = Guid.NewGuid(), UserId = account.UserId, MealId = mealId,
-            DateTime = DateTime.UtcNow, Units = 2m, DoseKind = DoseKind.Bolus,
+            Id = Guid.NewGuid(),
+            UserId = account.UserId,
+            MealId = mealId,
+            DateTime = DateTime.UtcNow,
+            Units = 2m,
+            DoseKind = DoseKind.Bolus,
             InsulinType = new InsulinType { Name = "Вымышленный тестовый инсулин", Kind = InsulinKind.Bolus }
         };
         await using (var scope = _fixture.Factory.Services.CreateAsyncScope())
@@ -350,7 +357,7 @@ public sealed class MealsApiTests : IClassFixture<ApiFixture>
         var checkDb = check.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var savedMeasurement = await checkDb.GlucoseMeasurements.AsNoTracking().SingleAsync(g => g.Id == measurement.Id, ct);
         var savedDose = await checkDb.InsulinDoses.AsNoTracking().SingleAsync(d => d.Id == dose.Id, ct);
-        
+
         Assert.Null(savedMeasurement.MealId);
         Assert.Null(savedDose.MealId);
         Assert.Equal(account.UserId, savedMeasurement.UserId);
@@ -584,7 +591,9 @@ public sealed class MealsApiTests : IClassFixture<ApiFixture>
         var itemId = created.GetProperty("items")[0].GetProperty("id").GetGuid();
         using var response = await client.PutAsJsonAsync($"/api/meals/{mealId}", new
         {
-            dateTime = "2026-11-07T15:30+03:00", mealType = "Dinner", description = "Не должно сохраниться",
+            dateTime = "2026-11-07T15:30+03:00",
+            mealType = "Dinner",
+            description = "Не должно сохраниться",
             items = new[] { UpdateManual(itemId, 600m), Manual(500m) }
         }, TestContext.Current.CancellationToken);
 
@@ -624,16 +633,16 @@ public sealed class MealsApiTests : IClassFixture<ApiFixture>
         // Порядок строк состава не является частью текущего контракта.
         var expectedItems = expected.GetProperty("items").EnumerateArray().OrderBy(i => i.GetProperty("id").GetGuid()).ToArray();
         var actualItems = actual.GetProperty("items").EnumerateArray().OrderBy(i => i.GetProperty("id").GetGuid()).ToArray();
-        
+
         Assert.Equal(expectedItems.Length, actualItems.Length);
         for (var index = 0; index < expectedItems.Length; index++)
         {
             var left = expectedItems[index];
             var right = actualItems[index];
-            
+
             foreach (var field in new[] { "id", "kind", "foodProductId", "nameSnapshot", "snapshotCreatedAt" })
                 Assert.Equal(left.GetProperty(field).GetString(), right.GetProperty(field).GetString());
-            
+
             foreach (var field in new[] { "weightGrams", "carbsPer100GramsSnapshot", "carbsGrams" })
             {
                 decimal? leftValue = left.GetProperty(field).ValueKind == JsonValueKind.Null ? null : left.GetProperty(field).GetDecimal();
@@ -658,14 +667,15 @@ public sealed class MealsApiTests : IClassFixture<ApiFixture>
             var suffix = Guid.NewGuid().ToString("N");
             using var response = await client.PostAsJsonAsync("/api/auth/register", new
             {
-                userName = "meal" + suffix, email = $"meal{suffix}@example.com",
+                userName = "meal" + suffix,
+                email = $"meal{suffix}@example.com",
                 password = "Test!" + Guid.NewGuid().ToString("N")
             }, TestContext.Current.CancellationToken);
             await ExpectStatusAsync(response, HttpStatusCode.OK);
             var auth = await response.Content.ReadFromJsonAsync<AuthResponse>(TestContext.Current.CancellationToken);
-            
+
             Assert.NotNull(auth);
-            
+
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.Token);
             return (client, auth.UserId);
         }
@@ -680,14 +690,17 @@ public sealed class MealsApiTests : IClassFixture<ApiFixture>
     {
         var product = new FoodProduct
         {
-            Id = Guid.NewGuid(), OwnerId = ownerId, Name = "Вымышленный продукт",
-            CarbsPer100Grams = 20m, IsArchived = archived
+            Id = Guid.NewGuid(),
+            OwnerId = ownerId,
+            Name = "Вымышленный продукт",
+            CarbsPer100Grams = 20m,
+            IsArchived = archived
         };
         await using var scope = _fixture.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         db.FoodProducts.Add(product);
         await db.SaveChangesAsync(TestContext.Current.CancellationToken);
-        
+
         return product;
     }
 
@@ -724,15 +737,15 @@ public sealed class MealsApiTests : IClassFixture<ApiFixture>
     private static async Task ExpectProblemAsync(HttpResponseMessage response, string? field)
     {
         await ExpectStatusAsync(response, HttpStatusCode.BadRequest);
-        
+
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
-        
+
         var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>(TestContext.Current.CancellationToken);
-        
+
         Assert.NotNull(problem);
         Assert.Equal(400, problem.Status);
         Assert.NotEmpty(problem.Errors);
-        
+
         if (field is not null)
         {
             Assert.Contains(problem.Errors.Keys, key => key.Equals(field, StringComparison.OrdinalIgnoreCase)

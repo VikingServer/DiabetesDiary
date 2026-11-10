@@ -57,7 +57,7 @@ public class FoodProductRepository : IFoodProductRepository
         return await _context.FoodProducts
             .AsNoTracking()
             .FirstOrDefaultAsync(
-                p => p.Id == id &&(p.OwnerId == null || p.OwnerId == userId), cancellationToken);
+                p => p.Id == id && (p.OwnerId == null || p.OwnerId == userId), cancellationToken);
     }
 
     public async Task<FoodProduct?> GetOwnedByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)

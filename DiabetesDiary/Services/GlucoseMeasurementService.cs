@@ -53,7 +53,7 @@ public class GlucoseMeasurementService : IGlucoseMeasurementService
     public async Task<GlucoseMeasurementResponse?> GetByIdAsync(Guid id, Guid userId)
     {
         var measurement = await _repository.GetByIdForUserAsync(id, userId);
-        
+
         return measurement is null ? null : ToResponse(measurement);
     }
 
@@ -100,7 +100,7 @@ public class GlucoseMeasurementService : IGlucoseMeasurementService
     public async Task<bool> DeleteAsync(Guid id, Guid userId)
     {
         var measurement = await _repository.GetByIdForUserAsync(id, userId);
-        
+
         if (measurement is null)
             return false;
 

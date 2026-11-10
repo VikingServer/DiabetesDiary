@@ -27,7 +27,7 @@ public class GlucoseMeasurementsController : ControllerBase
         [FromQuery, ModelBinder(BinderType = typeof(UtcMinuteDateTimeModelBinder))] DateTime? to)
     {
         var result = await _service.GetAllAsync(CurrentUserId, from, to);
-        
+
         return Ok(result);
     }
 
@@ -35,7 +35,7 @@ public class GlucoseMeasurementsController : ControllerBase
     public async Task<ActionResult<GlucoseMeasurementResponse>> GetById(Guid id)
     {
         var result = await _service.GetByIdAsync(id, CurrentUserId);
-        
+
         return result is null ? NotFound() : Ok(result);
     }
 
@@ -43,7 +43,7 @@ public class GlucoseMeasurementsController : ControllerBase
     public async Task<ActionResult<GlucoseMeasurementResponse>> Create(CreateGlucoseMeasurementRequest request)
     {
         var result = await _service.CreateAsync(CurrentUserId, request);
-        
+
         return CreatedAtAction(nameof(GetById), new { id = result.Id }, result);
     }
 
@@ -51,7 +51,7 @@ public class GlucoseMeasurementsController : ControllerBase
     public async Task<ActionResult<GlucoseMeasurementResponse>> Update(Guid id, UpdateGlucoseMeasurementRequest request)
     {
         var result = await _service.UpdateAsync(id, CurrentUserId, request);
-        
+
         return result is null ? NotFound() : Ok(result);
     }
 
@@ -59,7 +59,7 @@ public class GlucoseMeasurementsController : ControllerBase
     public async Task<IActionResult> Delete(Guid id)
     {
         var deleted = await _service.DeleteAsync(id, CurrentUserId);
-        
+
         return deleted ? NoContent() : NotFound();
     }
 }

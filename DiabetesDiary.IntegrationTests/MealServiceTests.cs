@@ -60,7 +60,7 @@ public sealed class MealServiceTests
         Assert.Equal("Обед", result.Description);
         Assert.Equal(new DateTime(2026, 11, 3, 12, 30, 0, DateTimeKind.Utc), result.DateTime);
 
-        var productItem = Assert.Single(result.Items.Where(i => i.Kind == MealItemKind.Product));
+        var productItem = Assert.Single(result.Items, i => i.Kind == MealItemKind.Product);
 
         Assert.Equal((Guid?)product.Id, productItem.FoodProductId);
         Assert.Equal("Тестовый продукт", productItem.NameSnapshot);
@@ -75,7 +75,7 @@ public sealed class MealServiceTests
         Assert.Equal(0L, snapshotTime.Ticks % TimeSpan.TicksPerMinute);
         Assert.InRange(snapshotTime, before.AddTicks(-(before.Ticks % TimeSpan.TicksPerMinute)), after);
 
-        var manualItem = Assert.Single(result.Items.Where(i => i.Kind == MealItemKind.ManualCarbs));
+        var manualItem = Assert.Single(result.Items, i => i.Kind == MealItemKind.ManualCarbs);
 
         Assert.Equal("Ручная строка", manualItem.NameSnapshot);
         Assert.Equal(6m, manualItem.CarbsGrams);
@@ -90,7 +90,7 @@ public sealed class MealServiceTests
             Assert.Equal(saved.Id, item.MealId);
             Assert.Equal(1, item.CalculationVersion);
 
-            var responseItem = Assert.Single(result.Items.Where(i => i.Id == item.Id));
+            var responseItem = Assert.Single(result.Items, i => i.Id == item.Id);
 
             Assert.Equal(item.NameSnapshot, responseItem.NameSnapshot);
             Assert.Equal(item.CarbsGrams, responseItem.CarbsGrams);
@@ -103,7 +103,7 @@ public sealed class MealServiceTests
         product.Name = "Исправленное название";
         product.CarbsPer100Grams = 99m;
 
-        var savedProduct = Assert.Single(saved.Items.Where(i => i.Kind == MealItemKind.Product));
+        var savedProduct = Assert.Single(saved.Items, i => i.Kind == MealItemKind.Product);
 
         Assert.Equal("Тестовый продукт", savedProduct.NameSnapshot);
         Assert.Equal((decimal?)20m, savedProduct.CarbsPer100GramsSnapshot);

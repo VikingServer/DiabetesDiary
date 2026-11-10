@@ -381,7 +381,7 @@ public class MealService : IMealService
     {
         var fields = exception.ValidationResult.MemberNames.Select(field => $"{prefix}.{field}").DefaultIfEmpty(prefix).ToArray();
 
-        return new ValidationException(new ValidationResult(exception.ValidationResult.ErrorMessage ?? exception.Message,fields),
+        return new ValidationException(new ValidationResult(exception.ValidationResult.ErrorMessage ?? exception.Message, fields),
                                        validatingAttribute: null, value: null);
     }
 

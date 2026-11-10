@@ -12,7 +12,7 @@ public interface IFoodProductService
         int take = 20,
         CancellationToken cancellationToken = default);
 
-    Task<FoodProductResponse?> GetByIdAsync( Guid id, Guid userId, CancellationToken cancellationToken = default);
+    Task<FoodProductResponse?> GetByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
 
     Task<FoodProductResponse> CreateAsync(Guid userId, CreateFoodProductRequest request, CancellationToken cancellationToken = default);
 

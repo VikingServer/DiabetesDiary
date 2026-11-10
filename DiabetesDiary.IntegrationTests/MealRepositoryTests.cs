@@ -26,7 +26,7 @@ public sealed class MealRepositoryTests : IClassFixture<ApiFixture>
         var ct = TestContext.Current.CancellationToken;
         var data = await SeedAsync(db, ct);
 
-        Task<Meal?> Read(Guid id) => forEditing ? repository.GetOwnedByIdAsync(id, data.UserId, ct) 
+        Task<Meal?> Read(Guid id) => forEditing ? repository.GetOwnedByIdAsync(id, data.UserId, ct)
                                                     : repository.GetByIdForUserAsync(id, data.UserId, ct);
 
         var saved = await Read(data.Own[0].Id);
@@ -172,14 +172,20 @@ public sealed class MealRepositoryTests : IClassFixture<ApiFixture>
 
     private static Meal CreateMeal(Guid userId, DateTime dateTime) => new()
     {
-        Id = Guid.NewGuid(), UserId = userId, DateTime = dateTime,
-        MealType = MealType.Lunch, CarbsGrams = 12.34m,
+        Id = Guid.NewGuid(),
+        UserId = userId,
+        DateTime = dateTime,
+        MealType = MealType.Lunch,
+        CarbsGrams = 12.34m,
         Items = new List<MealItem> { CreateItem(12.34m) }
     };
 
     private static MealItem CreateItem(decimal carbs) => new()
     {
-        Id = Guid.NewGuid(), Kind = MealItemKind.ManualCarbs,
-        NameSnapshot = "Ручные углеводы", CarbsGrams = carbs, CalculationVersion = 1
+        Id = Guid.NewGuid(),
+        Kind = MealItemKind.ManualCarbs,
+        NameSnapshot = "Ручные углеводы",
+        CarbsGrams = carbs,
+        CalculationVersion = 1
     };
 }

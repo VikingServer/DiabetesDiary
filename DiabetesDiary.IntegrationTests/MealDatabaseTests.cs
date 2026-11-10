@@ -290,11 +290,17 @@ public sealed class MealDatabaseTests : IClassFixture<ApiFixture>
         var manualItem = CreateManualItem(meal, 0m);
         var measurement = new GlucoseMeasurement
         {
-            Meal = meal, UserId = meal.UserId, DateTime = meal.DateTime, Value = 5.5m
+            Meal = meal,
+            UserId = meal.UserId,
+            DateTime = meal.DateTime,
+            Value = 5.5m
         };
         var dose = new InsulinDose
         {
-            Meal = meal, UserId = meal.UserId, DateTime = meal.DateTime, Units = 1m,
+            Meal = meal,
+            UserId = meal.UserId,
+            DateTime = meal.DateTime,
+            Units = 1m,
             InsulinType = new InsulinType { Name = $"Тестовый инсулин {Guid.NewGuid():N}" }
         };
         db.MealItems.AddRange(productItem, manualItem);
@@ -358,30 +364,46 @@ public sealed class MealDatabaseTests : IClassFixture<ApiFixture>
 
     private static Meal CreateMeal() => new()
     {
-        Id = Guid.NewGuid(), UserId = Guid.NewGuid(), DateTime = SnapshotTime,
-        MealType = MealType.Lunch, CarbsGrams = 12.34m
+        Id = Guid.NewGuid(),
+        UserId = Guid.NewGuid(),
+        DateTime = SnapshotTime,
+        MealType = MealType.Lunch,
+        CarbsGrams = 12.34m
     };
 
     private static MealItem CreateManualItem(Meal meal, decimal carbs = 12.34m) => new()
     {
-        Id = Guid.NewGuid(), Meal = meal, MealId = meal.Id,
-        Kind = MealItemKind.ManualCarbs, NameSnapshot = "Ручные углеводы",
-        CarbsGrams = carbs, CalculationVersion = 1
+        Id = Guid.NewGuid(),
+        Meal = meal,
+        MealId = meal.Id,
+        Kind = MealItemKind.ManualCarbs,
+        NameSnapshot = "Ручные углеводы",
+        CarbsGrams = carbs,
+        CalculationVersion = 1
     };
 
     private static MealItem CreateProductItem(Meal meal)
     {
         var source = new FoodProduct
         {
-            Id = Guid.NewGuid(), Name = "Снимок продукта", CarbsPer100Grams = 12.34m
+            Id = Guid.NewGuid(),
+            Name = "Снимок продукта",
+            CarbsPer100Grams = 12.34m
         };
         return new MealItem
         {
-            Id = Guid.NewGuid(), Meal = meal, MealId = meal.Id,
-            Kind = MealItemKind.Product, FoodProduct = source, FoodProductId = source.Id,
-            NameSnapshot = source.Name, SnapshotCreatedAt = SnapshotTime,
-            WeightGrams = 100m, CarbsPer100GramsSnapshot = source.CarbsPer100Grams,
-            CarbsGrams = 12.34m, CalculationVersion = 1
+            Id = Guid.NewGuid(),
+            Meal = meal,
+            MealId = meal.Id,
+            Kind = MealItemKind.Product,
+            FoodProduct = source,
+            FoodProductId = source.Id,
+            NameSnapshot = source.Name,
+            SnapshotCreatedAt = SnapshotTime,
+            WeightGrams = 100m,
+            CarbsPer100GramsSnapshot = source.CarbsPer100Grams,
+            CarbsGrams = 12.34m,
+            CalculationVersion = 1
         };
     }
 

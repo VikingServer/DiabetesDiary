@@ -17,7 +17,12 @@ namespace DiabetesDiary.Infrastructure.Migrations
                 type: "numeric(5,2)",
                 precision: 5,
                 scale: 2,
-                nullable: false);
+                nullable: false,
+                defaultValue: 12m);
+
+            // DEFAULT нужен только для существующих строк, в итоговой модели его нет.
+            migrationBuilder.AlterColumn<decimal>(name: "CarbsGramsPerBreadUnit", table: "Meals", type: "numeric(5,2)", precision: 5, scale: 2, nullable: false,
+                oldClrType: typeof(decimal), oldType: "numeric(5,2)", oldPrecision: 5, oldScale: 2, oldDefaultValue: 12m);
 
             migrationBuilder.AlterColumn<decimal>(
                 name: "CarbsPer100Grams",
@@ -66,6 +71,13 @@ namespace DiabetesDiary.Infrastructure.Migrations
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
                 });
+
+            // До появления состава известна только общая сумма углеводов.
+            migrationBuilder.Sql("""
+                INSERT INTO "MealItems" ("Id", "MealId", "Kind", "NameSnapshot", "CarbsGrams", "CalculationVersion")
+                SELECT gen_random_uuid(), "Id", 'ManualCarbs', 'Углеводы до перехода на состав', "CarbsGrams", 1
+                FROM "Meals";
+                """);
 
             migrationBuilder.AddCheckConstraint(
                 name: "CK_Meals_CarbsGrams_Range",

@@ -33,9 +33,8 @@ Thumbs.db
 .DS_Store
 
 # Local agent instructions
-ChatGPT/AGENTS.md
-ChatGPT/TODO.md
-ChatGPT/NutritionDesign.md
+AGENTS.md
+.agents/
 
 # Local development launcher
 /Start-Dev.cmd

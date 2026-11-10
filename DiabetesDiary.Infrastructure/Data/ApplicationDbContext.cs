@@ -5,12 +5,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DiabetesDiary.Infrastructure.Data;
 
-public class ApplicationDbContext
-    : IdentityDbContext<ApplicationUser, IdentityRole<Guid>, Guid>
+public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid>, Guid>
 {
-    public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options) : base(options)
-    {
-    }
+    public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options) : base(options) { }
 
     public DbSet<Meal> Meals => Set<Meal>();
     public DbSet<MealItem> MealItems => Set<MealItem>();
@@ -21,6 +18,9 @@ public class ApplicationDbContext
     public DbSet<ChangeHistory> ChangeHistories => Set<ChangeHistory>();
 
     public DbSet<FoodProduct> FoodProducts => Set<FoodProduct>();
+
+    public DbSet<Recipe> Recipes => Set<Recipe>();
+    public DbSet<RecipeIngredient> RecipeIngredients => Set<RecipeIngredient>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

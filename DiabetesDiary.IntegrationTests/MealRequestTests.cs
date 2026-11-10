@@ -35,11 +35,11 @@ public sealed class MealRequestTests : IClassFixture<MealRequestFixture>
         Assert.Equal(MealType.Lunch, request.MealType);
         Assert.Null(request.Description);
         Assert.Equal(2, request.Items!.Count);
-        
+
         var product = Assert.IsType<CreateProductMealItemRequest>(request.Items[0]);
         Assert.Equal(Guid.Parse("11111111-1111-1111-1111-111111111111"), product.FoodProductId);
         Assert.Equal(125.50m, product.WeightGrams);
-        
+
         var manual = Assert.IsType<CreateManualCarbsMealItemRequest>(request.Items[1]);
         Assert.Equal("Углеводы с упаковки", manual.Name);
         Assert.Equal(0m, manual.CarbsGrams);
@@ -53,7 +53,7 @@ public sealed class MealRequestTests : IClassFixture<MealRequestFixture>
         Target(body, "product")["weightGrams"] = 5000m;
         Target(body, "manual")["name"] = new string('А', 200);
         Target(body, "manual")["carbsGrams"] = 1000m;
-        
+
         Assert.Empty(Errors(Read(body)));
 
         Target(body, "product")["weightGrams"] = 0.01m;
@@ -161,7 +161,7 @@ public sealed class MealRequestTests : IClassFixture<MealRequestFixture>
         var items = new JsonArray();
         for (var index = 0; index < count; index++)
             items.Add(manual.DeepClone());
-        
+
         body["items"] = items;
 
         if (valid)
@@ -196,14 +196,14 @@ public sealed class MealRequestTests : IClassFixture<MealRequestFixture>
     {
         var errors = new List<ValidationResult>();
         Validator.TryValidateObject(request, new ValidationContext(request), errors, validateAllProperties: true);
-        
+
         return errors;
     }
 
     private static void AssertFieldError(CreateMealRequest request, string field)
     {
         var error = Assert.Single(Errors(request));
-        
+
         Assert.Equal(field, Assert.Single(error.MemberNames));
         Assert.False(string.IsNullOrWhiteSpace(error.ErrorMessage));
     }
