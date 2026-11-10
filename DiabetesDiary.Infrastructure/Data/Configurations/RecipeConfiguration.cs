@@ -19,7 +19,7 @@ public class RecipeConfiguration : IEntityTypeConfiguration<Recipe>
                 """
                 "FinishedWeightGrams" > 0
                 AND "FinishedWeightGrams" <= 100000
-                """);
+                """.ReplaceLineEndings("\r\n"));
         });
 
         builder.HasKey(r => r.Id);

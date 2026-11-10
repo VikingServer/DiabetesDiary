@@ -48,7 +48,7 @@ public class MealItemConfiguration : IEntityTypeConfiguration<MealItem>
                     AND "WeightGrams" IS NULL
                     AND "CarbsPer100GramsSnapshot" IS NULL
                 )
-                """);
+                """.ReplaceLineEndings("\r\n"));
         });
 
         builder.HasKey(i => i.Id);
