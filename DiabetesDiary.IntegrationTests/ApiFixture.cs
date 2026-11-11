@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using DiabetesDiary.Infrastructure.Data;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -44,11 +45,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
 // xUnit создаёт этот объект один раз для класса тестов.
 public sealed class ApiFixture : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder()
-            .WithImage("postgres:16-alpine")
+    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:16-alpine")
             .WithDatabase("diabetes_diary_tests")
             .WithUsername("test_user")
-            .WithPassword("test_password")
+            .WithPassword(Convert.ToHexString(RandomNumberGenerator.GetBytes(32)))
             .Build();
 
     public ApiFactory Factory { get; private set; } = null!;
