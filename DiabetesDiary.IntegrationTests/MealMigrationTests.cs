@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using DiabetesDiary.Domain.Enums;
 using DiabetesDiary.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
@@ -14,7 +15,7 @@ public sealed class MealMigrationTests
     public async Task AddMealItems_PreservesHistoricalMealsAndCreatesManualComposition()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var postgres = new PostgreSqlBuilder().WithImage("postgres:16-alpine").WithDatabase("diabetes_diary_tests").WithUsername("test_user").WithPassword("test_password").Build();
+        await using var postgres = new PostgreSqlBuilder("postgres:16-alpine").WithDatabase("diabetes_diary_tests").WithUsername("test_user").WithPassword(Convert.ToHexString(RandomNumberGenerator.GetBytes(32))).Build();
         await postgres.StartAsync(ct);
         var options = new DbContextOptionsBuilder<ApplicationDbContext>().UseNpgsql(postgres.GetConnectionString()).Options;
         await using var db = new ApplicationDbContext(options);

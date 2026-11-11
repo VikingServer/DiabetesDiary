@@ -26,7 +26,7 @@ public class RecipeIngredientConfiguration
                 """
                 "CarbsPer100GramsSnapshot" >= 0
                 AND "CarbsPer100GramsSnapshot" <= 100
-                """);
+                """.ReplaceLineEndings("\r\n"));
         });
 
         builder.HasKey(i => i.Id);
