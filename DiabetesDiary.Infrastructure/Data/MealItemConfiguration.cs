@@ -32,6 +32,8 @@ public class MealItemConfiguration : IEntityTypeConfiguration<MealItem>
                 (
                     "Kind" = 'Product'
                     AND "FoodProductId" IS NOT NULL
+                    AND "RecipeId" IS NULL
+                    AND "FinishedWeightGramsSnapshot" IS NULL
                     AND "SnapshotCreatedAt" IS NOT NULL
                     AND "WeightGrams" IS NOT NULL
                     AND "WeightGrams" > 0
@@ -44,9 +46,26 @@ public class MealItemConfiguration : IEntityTypeConfiguration<MealItem>
                 (
                     "Kind" = 'ManualCarbs'
                     AND "FoodProductId" IS NULL
+                    AND "RecipeId" IS NULL
+                    AND "FinishedWeightGramsSnapshot" IS NULL
                     AND "SnapshotCreatedAt" IS NULL
                     AND "WeightGrams" IS NULL
                     AND "CarbsPer100GramsSnapshot" IS NULL
+                )
+                OR
+                (
+                    "Kind" = 'RecipePortion'
+                    AND "RecipeId" IS NOT NULL
+                    AND "FoodProductId" IS NULL
+                    AND "CarbsPer100GramsSnapshot" IS NULL
+                    AND "SnapshotCreatedAt" IS NOT NULL
+                    AND "WeightGrams" IS NOT NULL
+                    AND "WeightGrams" > 0
+                    AND "WeightGrams" <= 5000
+                    AND "FinishedWeightGramsSnapshot" IS NOT NULL
+                    AND "FinishedWeightGramsSnapshot" > 0
+                    AND "FinishedWeightGramsSnapshot" <= 100000
+                    AND "WeightGrams" <= "FinishedWeightGramsSnapshot"
                 )
                 """.ReplaceLineEndings("\r\n"));
         });
@@ -63,10 +82,14 @@ public class MealItemConfiguration : IEntityTypeConfiguration<MealItem>
 
         builder.Property(i => i.CarbsPer100GramsSnapshot).HasPrecision(5, 2);
 
+        builder.Property(i => i.FinishedWeightGramsSnapshot).HasPrecision(8, 2);
+
         builder.Property(i => i.CarbsGrams).HasPrecision(6, 2);
 
         builder.HasOne(i => i.Meal).WithMany(m => m.Items).HasForeignKey(i => i.MealId).OnDelete(DeleteBehavior.Cascade);
 
         builder.HasOne(i => i.FoodProduct).WithMany().HasForeignKey(i => i.FoodProductId).IsRequired(false).OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne(i => i.Recipe).WithMany().HasForeignKey(i => i.RecipeId).IsRequired(false).OnDelete(DeleteBehavior.Restrict);
     }
 }
