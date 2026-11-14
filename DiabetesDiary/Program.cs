@@ -146,6 +146,9 @@ builder.Services.AddScoped<IMealService, MealService>();
 
 builder.Services.AddScoped<IRepository<Meal>, Repository<Meal>>();
 
+builder.Services.AddScoped<IRecipeRepository, RecipeRepository>();
+builder.Services.AddScoped<IRecipeService, RecipeService>();
+
 var app = builder.Build();
 app.UseExceptionHandler();
 

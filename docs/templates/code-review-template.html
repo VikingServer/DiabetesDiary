@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+
+<html lang="ru">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width,initial-scale=1" name="viewport"/>
+<title>DiabetesDiary — аудит code_reviewer</title>
+<style>
+:root{font-family:Segoe UI,Arial,sans-serif;color:#1d2c3f;background:#f3f6fa;font-size:15px;line-height:1.6}*{box-sizing:border-box}body{margin:0}main{max-width:1600px;margin:auto;padding:40px 32px 64px}header{margin-bottom:28px}.eyebrow{font-size:12px;font-weight:700;letter-spacing:.12em;color:#52677f;text-transform:uppercase}h1{font-size:36px;line-height:1.2;margin:10px 0 14px;letter-spacing:-.035em}h2{font-size:23px;margin:32px 0 12px}p{max-width:1050px;margin:10px 0}.muted{color:#596b80}.stats{display:flex;gap:12px;flex-wrap:wrap;margin:24px 0}.stat{background:white;border:1px solid #dbe3ed;border-radius:10px;padding:14px 22px;min-width:145px}.stat b{font-size:27px;display:block;line-height:1.2}.stat span{font-size:13px;color:#52677f}.toolbar{display:flex;gap:12px;flex-wrap:wrap;margin:16px 0}input,select,button{font:inherit;padding:9px 12px;border:1px solid #becbd9;border-radius:7px;background:#fff;color:inherit}input{flex:1;min-width:240px}button{cursor:pointer}button:hover{background:#eef3f9}.table-wrap{overflow:auto;border:1px solid #dbe3ed;border-radius:10px;background:white}table{border-collapse:collapse;width:100%;text-align:left}th,td{padding:16px;vertical-align:top;border-bottom:1px solid #e3e9f0}th{font-size:12px;text-transform:uppercase;letter-spacing:.045em;background:#eaf0f7;color:#38516d}tr:last-child td{border-bottom:0}tbody tr:hover{background:#fafcff}.findings{min-width:1180px}.findings th:nth-child(1){width:110px}.findings th:nth-child(2){width:16%}.findings th:nth-child(3){width:25%}.findings th:nth-child(4){width:29%}.tag{font-size:12px;font-weight:700;border-radius:5px;padding:3px 8px;display:inline-block;margin-bottom:8px}.high{color:#a92724;background:#fde9e7}.medium{color:#8b5700;background:#fff1cc}.low{color:#28558c;background:#e8f0fd}.id{font-size:12px;color:#64748b;display:block}.path{font:12px/1.7 Consolas,monospace;overflow-wrap:anywhere;display:block;margin:5px 0 12px}code{font: .89em Consolas,monospace;background:#eef2f7;padding:2px 4px;border-radius:3px;overflow-wrap:anywhere}td p{margin:0 0 10px}td p:last-child{margin-bottom:0}.note{border-left:4px solid #6d8bac;background:#eaf0f7;padding:14px 18px;border-radius:0 8px 8px 0;margin:18px 0}li{margin:8px 0}.checks{min-width:720px}.checks td:first-child{width:44%}details{background:white;border:1px solid #dbe3ed;border-radius:10px;padding:15px 18px;margin-top:20px}summary{cursor:pointer;font-weight:650}.diagnostics{font-size:13px;min-width:850px}.diagnostics td{padding:10px 12px}.diagnostics .path{margin:0}a{color:#245c9e}footer{margin-top:32px;border-top:1px solid #dbe3ed;padding-top:16px;font-size:13px;color:#596b80}[hidden]{display:none!important}@media(max-width:700px){main{padding:24px 16px}h1{font-size:28px}.stat{min-width:110px;padding:12px 16px}}@media print{body{background:white}main{max-width:none;padding:0}.toolbar,.no-print{display:none}details{break-inside:avoid}.table-wrap{overflow:visible}.findings,.checks,.diagnostics{min-width:0;font-size:10px}th,td{padding:8px}.path{font-size:9px}h1{font-size:25px}h2{font-size:18px}tr{break-inside:avoid}.stats{margin:14px 0}.stat b{font-size:21px}}
+</style>
+</head>
+<body><main>
+<header><div class="eyebrow">{{EYEBROW}}</div>
+<h1>{{TITLE}}</h1>
+<p>{{SUMMARY}}</p>
+<div class="stats">{{STATS}}</div>
+<div class="note">{{NOTE}}</div>
+</header>
+<h2>Подтверждённые замечания</h2>
+<div class="toolbar"><input aria-label="Поиск в замечаниях" id="search" placeholder="Поиск по файлу, категории или описанию" type="search"/><select aria-label="Приоритет" id="priority"><option value="all">Все приоритеты</option><option>High</option><option>Medium</option><option>Low</option></select><button id="print" type="button">Печать / PDF</button></div>
+<p aria-live="polite" class="muted" id="count">{{COUNT}}</p>
+<div class="table-wrap"><table class="findings"><thead><tr><th>Приоритет</th><th>Категория</th><th>Файл и строка</th><th>Проблема и доказательство</th><th>Минимальное исправление</th></tr></thead><tbody id="findings">{{FINDINGS}}</tbody></table></div>
+<h2>Потенциальные риски — не воспроизводились</h2>
+<div class="table-wrap"><table class="checks"><thead><tr><th>Категория и место</th><th>Основание и границы вывода</th></tr></thead><tbody>{{RISKS}}</tbody></table></div>
+<h2>Критичные пробелы тестов</h2>
+<ol>{{TEST_GAPS}}</ol>
+<h2>Выполненные проверки</h2>
+<div class="table-wrap"><table class="checks"><thead><tr><th>Проверка</th><th>Результат</th></tr></thead><tbody>{{CHECKS}}</tbody></table></div>
+<h2>Непроверенные области</h2>
+<p>{{UNCHECKED}}</p>
+<details><summary>{{DETAILS_TITLE}}</summary>
+<p class="muted">{{DETAILS_NOTE}}</p>
+<p>{{DETAILS_LINK}}</p>
+<div class="toolbar"><input aria-label="Поиск в диагностике" id="diag-search" placeholder="Файл, код анализатора или описание" type="search"/></div>
+<div class="table-wrap"><table class="diagnostics"><thead><tr><th>Код</th><th>Файл</th><th>Строка:столбец</th><th>Описание</th></tr></thead><tbody id="diagnostics">{{DIAGNOSTICS}}</tbody></table></div>
+</details>
+<footer>{{FOOTER}}</footer>
+</main><script>
+const search=document.getElementById('search'),priority=document.getElementById('priority');
+function filterFindings(){let visible=0;const rows=[...document.querySelectorAll('#findings tr[data-priority]')];for(const row of rows){row.hidden=!(priority.value==='all'||row.dataset.priority===priority.value)||!row.textContent.toLocaleLowerCase('ru').includes(search.value.toLocaleLowerCase('ru'));if(!row.hidden)visible++;}document.getElementById('count').textContent=`Показано ${visible} из ${rows.length}`;}
+search.addEventListener('input',filterFindings);priority.addEventListener('change',filterFindings);document.getElementById('print').addEventListener('click',()=>window.print());document.getElementById('diag-search').addEventListener('input',e=>{const q=e.target.value.toLocaleLowerCase('ru');for(const row of document.querySelectorAll('#diagnostics tr'))row.hidden=!row.textContent.toLocaleLowerCase('ru').includes(q);});
+</script></body></html>

@@ -39,3 +39,6 @@ AGENTS.md
 # Local development launcher
 /Start-Dev.cmd
 /Start-Dev.ps1
+
+# Local migration check utility
+/tools/MealMigrationCheck/
