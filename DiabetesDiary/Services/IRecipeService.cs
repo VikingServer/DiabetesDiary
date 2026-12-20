@@ -11,4 +11,6 @@ public interface IRecipeService
     Task<RecipeResponse?> GetByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
 
     Task<bool> ArchiveAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
+
+    Task<RecipeResponse?> UpdateAsync(Guid id, Guid userId, UpdateRecipeRequest request, CancellationToken cancellationToken = default);
 }

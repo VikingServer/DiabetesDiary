@@ -32,6 +32,14 @@ public class RecipesController : ControllerBase
         return Ok(result);
     }
 
+    [HttpPut("{id:guid}")]
+    public async Task<ActionResult<RecipeResponse>> Update(Guid id, UpdateRecipeRequest request, CancellationToken cancellationToken)
+    {
+        var result = await _service.UpdateAsync(id, CurrentUserId, request, cancellationToken);
+
+        return result is null ? NotFound() : Ok(result);
+    }
+
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<RecipeResponse>> GetById(Guid id, CancellationToken cancellationToken)
     {

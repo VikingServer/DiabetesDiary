@@ -10,6 +10,7 @@ public class RecipeService : IRecipeService
 {
     private readonly IRecipeRepository _recipeRepository;
     private readonly IFoodProductRepository _foodProductRepository;
+    private sealed record IngredientChange(RecipeIngredient Ingredient, decimal WeightGrams);
 
     public RecipeService(IRecipeRepository recipeRepository, IFoodProductRepository foodProductRepository)
     {
@@ -93,6 +94,73 @@ public class RecipeService : IRecipeService
         }
 
         return true;
+    }
+
+    public async Task<RecipeResponse?> UpdateAsync(Guid id, Guid userId, UpdateRecipeRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var error = RecipeValidator.Validate(request).FirstOrDefault();
+
+        if (error is not null)
+            throw new ValidationException(error, validatingAttribute: null, value: null);
+
+        var recipe = await _recipeRepository.GetOwnedByIdAsync(id, userId, cancellationToken);
+
+        if (recipe is null)
+            return null;
+
+        var remaining = recipe.Ingredients.ToDictionary(ingredient => ingredient.Id);
+        var changes = new List<IngredientChange>();
+        var added = new List<RecipeIngredient>();
+        var ingredients = request.Ingredients!;
+
+        for (var index = 0; index < ingredients.Count; index++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var ingredient = ingredients[index]!;
+            var prefix = $"ingredients[{index}]";
+
+            if (ingredient.Id is not Guid ingredientId)
+            {
+                var row = await BuildIngredientAsync(
+                    recipe.Id, userId, ingredient.FoodProductId,
+                    ingredient.WeightGrams, $"{prefix}.foodProductId", cancellationToken);
+
+                added.Add(row);
+                continue;
+            }
+
+            if (!remaining.Remove(ingredientId, out var existing))
+                throw Error("Ингредиент не найден в этом рецепте.", $"{prefix}.id");
+
+            if (existing.FoodProductId != ingredient.FoodProductId)
+                throw Error("Нельзя изменить продукт существующего инградиента в рецепте.", $"{prefix}.foodProductId");
+
+            changes.Add(new IngredientChange(existing, ingredient.WeightGrams));
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        recipe.Name = request.Name!.Trim();
+        recipe.FinishedWeightGrams = request.FinishedWeightGrams;
+
+        foreach (var change in changes)
+            change.Ingredient.WeightGrams = change.WeightGrams;
+
+        foreach (var removed in remaining.Values)
+            recipe.Ingredients.Remove(removed);
+
+        foreach (var ingredient in added)
+        {
+            recipe.Ingredients.Add(ingredient);
+            _recipeRepository.AddIngredient(ingredient);
+        }
+
+        await _recipeRepository.SaveChangesAsync(cancellationToken);
+
+        return ToResponse(recipe);
     }
 
     private async Task<RecipeIngredient> BuildIngredientAsync(Guid recipeId, Guid userId, Guid foodProductId, decimal weightGrams, string field, CancellationToken cancellationToken)
