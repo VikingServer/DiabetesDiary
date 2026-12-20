@@ -1,47 +1,61 @@
 # DiabetesDiary
 
-Backend дневника диабета на ASP.NET Core (.NET 9), Entity Framework Core и PostgreSQL.
-Реализованы регистрация и вход через JWT, профиль пользователя, целевой диапазон
-глюкозы и CRUD замеров с фильтрацией по датам, каталог продуктов, приёмы пищи с расчётом ХЕ,
-личные рецепты и учёт доз инсулина. Для HbA1c и истории изменений пока подготовлены
-модели и таблицы. Клиентского интерфейса нет.
+A personal diabetes diary backend built with ASP.NET Core, Entity Framework Core, and PostgreSQL. Track blood glucose, meals, carbohydrates, and insulin doses through a JWT-authenticated REST API.
 
-## Структура
+The project is under active development. Swagger UI is the current interface; a frontend has not been implemented yet. Features described below reflect the current development state and may reach `main` after merging `develop`.
 
-- `DiabetesDiary` — Web API, контроллеры, DTO, сервисы и Swagger.
-- `DiabetesDiary.Domain` — сущности, перечисления и интерфейсы репозиториев.
-- `DiabetesDiary.Infrastructure` — EF Core, PostgreSQL, репозитории и миграции.
+## Features
 
-## Требования
+- Registration, JWT authentication, user profiles, and personal glucose target ranges.
+- Blood glucose records with date filters and links to meals.
+- Shared and personal food products, search, pagination, and archiving.
+- Meals with product entries, manually entered carbohydrates, and recipe portions.
+- Personal recipes with ingredient snapshots, editing, pagination, and archiving.
+- Saved recipe portions with carbohydrate calculations and ingredient snapshots that preserve historical values.
+- Insulin dose records, optional meal links, and a shared insulin catalog filtered by bolus or basal insulin.
+- User ownership checks and integration tests backed by PostgreSQL containers.
 
-- .NET SDK 9.0.
-- Запущенный PostgreSQL и учётная запись с доступом к базе `diabetes_diary`.
-- EF Core CLI 9.x. Например, установка версии 9.0.7:
+HbA1c and change history currently have database models but no dedicated API. A frontend, CSV import, and application deployment in Docker remain planned.
+
+## Project structure
+
+| Project | Responsibility |
+| --- | --- |
+| `DiabetesDiary` | Web API, controllers, DTOs, validation, application services, and Swagger |
+| `DiabetesDiary.Domain` | Entities, enums, and repository interfaces |
+| `DiabetesDiary.Infrastructure` | EF Core configuration, repositories, and database migrations |
+| `DiabetesDiary.IntegrationTests` | API, service, calculation, repository, and database tests |
+
+## Run locally
+
+Commands below use PowerShell and run from the repository root.
+
+### Prerequisites
+
+- .NET 9 SDK.
+- A running PostgreSQL server and an account with access to the application database.
+- EF Core CLI 9.x (`dotnet ef --version` to check).
+- Docker for integration tests that use PostgreSQL containers.
+
+If EF Core CLI is missing, install it:
 
 ```powershell
 dotnet tool install --global dotnet-ef --version 9.0.7
 ```
 
-Если инструмент уже установлен, проверьте версию командой `dotnet ef --version`.
-Все команды ниже выполняются из корня решения.
+### Configure local secrets
 
-## Локальная конфигурация
+The API project already has a User Secrets ID. No additional `user-secrets init` is needed. The committed connection string and JWT signing key are empty.
 
-Пароль БД и ключ подписи JWT не хранятся в исходниках. Для Development используются
-.NET User Secrets: идентификатор уже задан в проекте API, выполнять `user-secrets init` не нужно.
-User Secrets хранятся в профиле пользователя вне проекта; это локальное хранилище,
-не зашифрованный менеджер секретов.
-
-Настройте строку подключения (подставьте свои параметры). Следующая команда
-запрашивает строку целиком, не сохраняя её значение в истории команд PowerShell:
+Enter your PostgreSQL connection string:
 
 ```powershell
-$dbConnection = Read-Host 'Строка подключения PostgreSQL (Host=localhost;Database=diabetes_diary;Username=postgres;Password=...)'
+$dbConnection = Read-Host 'PostgreSQL connection string (Host=localhost;Database=diabetes_diary;Username=postgres;Password=...)'
 dotnet user-secrets set 'ConnectionStrings:DefaultConnection' "$dbConnection" --project .\DiabetesDiary
 Remove-Variable dbConnection
 ```
 
-Создайте случайный JWT-ключ длиной 32 байта и сохраните его:
+Generate and store a random JWT signing key:
 
 ```powershell
 $jwtKey = [Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
@@ -49,106 +63,85 @@ dotnet user-secrets set 'Jwt:Key' "$jwtKey" --project .\DiabetesDiary
 Remove-Variable jwtKey
 ```
 
-Если локальные секреты уже перенесены из прежнего `appsettings.json`, повторять
-настройку не требуется. При смене JWT-ключа ранее выданные токены перестанут проходить проверку.
+User Secrets are stored outside the repository in your user profile. They are a local development configuration store, not an encrypted secrets manager. Replacing the JWT key invalidates previously issued tokens.
 
-В `appsettings.json` остаются только несекретные настройки JWT: issuer, audience
-и время действия токена. Строка подключения и ключ оставлены пустыми и должны
-поступать из внешней конфигурации.
-
-## Восстановление пакетов и применение миграций
+### Build and prepare the database
 
 ```powershell
 dotnet restore .\DiabetesDiary.sln
-dotnet build .\DiabetesDiary.sln --no-restore
+dotnet build .\DiabetesDiary.sln --configuration Release --no-restore
 $env:ASPNETCORE_ENVIRONMENT = 'Development'
 dotnet ef database update --project .\DiabetesDiary.Infrastructure --startup-project .\DiabetesDiary
 ```
 
-Переменная окружения нужна EF CLI для загрузки User Secrets. Команда применяет
-все имеющиеся миграции, включая `InitialCreate` и `AddIdentity`; заново создавать
-их при первом запуске не нужно. Если базы нет, EF может создать её при наличии
-соответствующих прав у учётной записи PostgreSQL. Иначе создайте базу заранее.
+The environment setting lets EF Core load development User Secrets. Existing migrations are included in the repository; do not generate a new initial migration. EF Core can create the database if the PostgreSQL account has the required permissions. Otherwise, create it beforehand.
 
-При изменении модели добавьте новую миграцию и проверьте её перед применением:
+Migrations are not applied automatically on application startup. Review migrations and back up existing data before updating a database that contains records.
 
-```powershell
-$env:ASPNETCORE_ENVIRONMENT = 'Development'
-dotnet ef migrations add DescribeYourChange --project .\DiabetesDiary.Infrastructure --startup-project .\DiabetesDiary
-dotnet ef database update --project .\DiabetesDiary.Infrastructure --startup-project .\DiabetesDiary
-```
+The insulin catalog is not populated automatically. An administrator must populate it before insulin doses can be recorded. Obtain actual IDs from `GET /api/insulin-types`; do not assume fixed IDs or a predefined set of entries.
 
-Миграции хранятся в `DiabetesDiary.Infrastructure/Migrations` и включаются в Git.
-Приложение не применяет их автоматически при запуске. Перед обновлением базы
-с важными данными сделайте резервную копию.
-
-## Запуск
+### Start the API
 
 ```powershell
 dotnet run --project .\DiabetesDiary --launch-profile http
 ```
 
-Swagger: <http://localhost:5168/>. Профиль запуска устанавливает окружение Development.
-Для HTTPS используйте профиль `https`: <https://localhost:7013/>. При необходимости
-доверьте локальный сертификат командой `dotnet dev-certs https --trust`.
+Swagger UI: [http://localhost:5168/](http://localhost:5168/).
 
-В Swagger зарегистрируйтесь через `POST /api/auth/register` или войдите через
-`POST /api/auth/login`. Скопируйте поле `token` в диалог **Authorize**
-(для схемы HTTP Bearer — сам токен). После этого доступны `/api/users/me`
-и `/api/glucose-measurements`, `/api/food-products`, `/api/meals`, `/api/recipes`,
-`/api/insulin-doses` и `/api/insulin-types`.
+For HTTPS, use `--launch-profile https` and open [https://localhost:7013/](https://localhost:7013/). Trust the development certificate with `dotnet dev-certs https --trust` if needed.
 
-## Даты и UTC
+Register using `POST /api/auth/register` or sign in using `POST /api/auth/login`. Copy the returned `token` into Swagger's **Authorize** dialog; enter the token itself for the HTTP Bearer scheme.
 
-`dateTime` замера и фильтры `from` / `to` принимают дату и время ISO 8601
-с обязательным часовым поясом: `2026-10-23T14:30Z` или `2026-10-23T17:30+03:00`.
-В query string знак `+` кодируйте как `%2B`.
-API переводит время в UTC и сохраняет с точностью до минуты. Секунды и доли секунд
-во входных данных допустимы для совместимости, но отбрасываются без округления.
-Ответы содержат дату, часы и минуты без секунд: `2026-10-23T14:30Z`.
-Фильтры включают обе границы и также имеют точность до минуты.
-Отсутствующая дата замера, дата без времени или часового пояса, некорректная дата
-и период с `from` позже `to` возвращают HTTP 400 с `application/problem+json`.
-Пропущенные фильтры не ограничивают период; переданные пустые значения считаются ошибкой.
+## API overview
 
-## Конфигурация вне Development
+All resource groups below require authentication. User-owned records are scoped to the current user.
 
-User Secrets автоматически загружаются только в Development. При развёртывании
-задайте `ConnectionStrings__DefaultConnection` и `Jwt__Key` через переменные
-окружения или менеджер секретов платформы. Двойное подчёркивание обозначает
-вложенную секцию конфигурации .NET. Не добавляйте значения секретов в Git.
+| Resource | Base path | Operations |
+| --- | --- | --- |
+| Profile | `/api/users/me` | Read profile; update targets with `PUT /api/users/me/target-range` |
+| Blood glucose | `/api/glucose-measurements` | Create, read, update, delete, and filter by date |
+| Food products | `/api/food-products` | Create, read, update, search, paginate, and archive |
+| Recipes | `/api/recipes` | Create, read, update composition, paginate, and archive |
+| Meals | `/api/meals` | Create, read, update composition, delete, paginate, and filter by date |
+| Insulin doses | `/api/insulin-doses` | Create, read, update, delete, and filter by date |
+| Insulin catalog | `/api/insulin-types` | Read; optionally filter with `?kind=Bolus` or `?kind=Basal` |
 
-## Учёт доз инсулина
+See Swagger for request schemas and available query parameters. Validation errors use HTTP 400 with `application/problem+json`. Requests for another user's meal, recipe, or insulin dose return HTTP 404.
 
-Все запросы требуют JWT. Доступ к дозам и связанным приёмам пищи ограничен текущим пользователем.
+### Meals, recipes, and calculations
 
-- `GET /api/insulin-types` — чтение общего справочника типов (`id`, `name`, `kind`).
-- `POST /api/insulin-doses` — создать запись; возвращает 201 и Location.
-- `GET /api/insulin-doses?from=2026-11-01T00:00Z&to=2026-11-30T23:59Z` — список собственных записей, от новых к старым. Обе границы включены, фильтры необязательны.
-- `GET /api/insulin-doses/{id}` — получить запись.
-- `PUT /api/insulin-doses/{id}` — полностью заменить поля записи; возвращает 200.
-- `DELETE /api/insulin-doses/{id}` — удалить запись; возвращает 204.
+Meal entries use a `kind` discriminator: `Product`, `ManualCarbs`, or `RecipePortion`.
 
-Тело POST и PUT (значения иллюстрируют формат API):
+- Product entries calculate carbohydrates from weight and a saved carbohydrate value per 100 g.
+- Manual entries store the supplied carbohydrate amount.
+- Recipe portions copy the recipe's ingredient snapshots and use the portion weight and finished dish weight to calculate carbohydrates. A new portion can use the recipe's finished weight or an explicitly supplied value.
+- Later edits to products or recipes do not automatically change saved meal snapshots.
+- `PUT` uses an existing entry's `id` to update it. Entries without an ID are added; omitted existing entries are removed. Existing entries cannot switch kind or source product/recipe.
+- Existing recipe portions recalculate weight changes using saved ingredient snapshots. Changing their finished dish weight is currently rejected; supporting that correction remains unfinished.
+- Responses include `snapshotCreatedAt`; recipe portions also include `recipeId`, `finishedWeightGramsSnapshot`, and `recipeIngredients`.
 
-```json
-{
-  "insulinTypeId": 1,
-  "doseKind": "Bolus",
-  "units": 2.5,
-  "dateTime": "2026-11-16T12:30+03:00",
-  "mealId": null
-}
+Nutrition inputs use at most two decimal places. Product and portion carbohydrates are rounded to two decimal places using `MidpointRounding.AwayFromZero`. Meal carbohydrates are the sum of saved entry values. Bread units (XE) use **12 g of carbohydrates per unit**, rounded to two decimal places. Calculation version 1 is stored on each entry.
+
+### Insulin records
+
+Dose kinds are `Bolus`, `Correction`, and `Basal`. The selected insulin must exist in the catalog. Units range from 0.1 to 999.9, with at most one decimal place. An optional `mealId` must refer to the current user's meal; `null` removes the link during an update. This API records doses entered by the user; it does not calculate recommended insulin doses.
+
+### Dates and UTC
+
+Dates and date filters require an ISO 8601 timestamp with a time zone, for example `2026-11-01T12:30Z` or `2026-11-01T15:30+03:00`. Encode `+` as `%2B` in query strings.
+
+Timestamps are normalized to UTC. Seconds and fractional seconds are truncated without rounding, and responses use minute precision: `2026-11-01T12:30Z`. Date filters include both boundaries. Invalid dates, missing required timestamps, and reversed date ranges are rejected.
+
+## Tests
+
+Start Docker, then run:
+
+```powershell
+dotnet test .\DiabetesDiary.IntegrationTests\IntegrationTests.csproj --configuration Release
 ```
 
-`insulinTypeId` должен существовать в справочнике. Справочник пока не наполняется автоматически;
-API предоставляет только его чтение. На пустой базе создание доз потребует предварительного
-наполнения справочника администратором. Этот этап не добавляет и не изменяет данные рабочей БД.
+Database tests use isolated PostgreSQL containers with the project's migrations and synthetic data. They do not depend on your local database or insulin catalog. GitHub Actions builds the solution and runs the test project for pull requests targeting `main`.
 
-`doseKind`: `Bolus`, `Correction`, `Basal`. `units` — от 0.1 до 999.9 включительно,
-не более одного знака после запятой (точность существующего поля БД).
-Дата обязательна, принимает часовой пояс, сохраняется в UTC с точностью до минуты.
-Необязательный `mealId` должен указывать на собственный приём пищи; `null` убирает связь при PUT.
-Ответ содержит `id` и поля тела запроса, дата возвращается в UTC.
-Чужие и отсутствующие дозы возвращают 404. Ошибки данных, неизвестный тип инсулина,
-чужой или отсутствующий приём пищи и некорректный период возвращают 400 с `application/problem+json`.
+## Configuration outside Development
+
+User Secrets are loaded automatically in Development. For other environments, provide `ConnectionStrings__DefaultConnection` and `Jwt__Key` through environment variables or your deployment platform's secret store. Keep the JWT issuer, audience, and expiry configuration consistent with the application settings. Never commit actual credentials or reuse test keys for a running deployment.
