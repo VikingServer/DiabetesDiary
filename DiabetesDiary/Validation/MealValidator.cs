@@ -100,6 +100,8 @@ public static class MealValidator
         {
             CreateProductMealItemRequest product => ValidateProduct(product.FoodProductId, product.WeightGrams, prefix),
             CreateManualCarbsMealItemRequest manual => ValidateManualCarbs(manual.Name, manual.CarbsGrams, prefix),
+            CreateRecipePortionMealItemRequest portion => ValidateRecipePortion(portion.RecipeId, portion.WeightGrams, portion.FinishedWeightGrams,
+                                                                portion.HasFinishedWeightGrams, prefix),
             _ => new[] { InvalidKind(prefix) }
         };
     }
@@ -118,6 +120,8 @@ public static class MealValidator
         {
             UpdateProductMealItemRequest product => ValidateProduct(product.FoodProductId, product.WeightGrams, prefix),
             UpdateManualCarbsMealItemRequest manual => ValidateManualCarbs(manual.Name, manual.CarbsGrams, prefix),
+            UpdateRecipePortionMealItemRequest portion => ValidateRecipePortion(portion.RecipeId, portion.WeightGrams, portion.FinishedWeightGrams,
+                                                                        portion.HasFinishedWeightGrams, prefix),
             _ => new[] { InvalidKind(prefix) }
         };
 
@@ -154,9 +158,43 @@ public static class MealValidator
         return Error("Укажите строку приёма пищи.", prefix);
     }
 
+    private static IEnumerable<ValidationResult> ValidateRecipePortion(
+        Guid recipeId,
+        decimal weightGrams,
+        decimal? finishedWeightGrams,
+        bool hasFinishedWeightGrams,
+        string prefix)
+    {
+        if (recipeId == Guid.Empty)
+            yield return Error("Укажите рецепт.", $"{prefix}.recipeId");
+
+        if (weightGrams < 0.01m || weightGrams > 5000m)
+            yield return Error("Вес порции должен быть от 0,01 до 5000 г.", $"{prefix}.weightGrams");
+        else if (!HasValidPrecision(weightGrams))
+            yield return Error("Вес допускает не более двух знаков после запятой.", $"{prefix}.weightGrams");
+
+        if (!hasFinishedWeightGrams)
+            yield break;
+
+        var field = $"{prefix}.finishedWeightGrams";
+
+        if (finishedWeightGrams is not decimal finishedWeight)
+        {
+            yield return Error("Конечный вес блюда не может быть null.", field);
+            yield break;
+        }
+
+        if (finishedWeight < 0.01m || finishedWeight > 100000m)
+            yield return Error("Конечный вес блюда должен быть от 0,01 до 100000 г.", field);
+        else if (!HasValidPrecision(finishedWeight))
+            yield return Error("Конечный вес блюда допускает не более двух знаков после запятой.", field);
+        else if (weightGrams > finishedWeight)
+            yield return Error("Вес порции не должен превышать конечный вес блюда.", $"{prefix}.weightGrams");
+    }
+
     private static bool HasValidPrecision(decimal value) => decimal.Round(value, 2) == value;
 
-    private static ValidationResult InvalidKind(string prefix) => Error("Укажите kind: Product или ManualCarbs.", $"{prefix}.kind");
+    private static ValidationResult InvalidKind(string prefix) => Error("Укажите тип: Product, ManualCarbs или RecipePortion.", $"{prefix}.kind");
 
     private static ValidationResult Error(string message, string field) => new(message, new[] { field });
 }

@@ -11,4 +11,7 @@ public record MealItemResponse(
     decimal? WeightGrams,
     decimal? CarbsPer100GramsSnapshot,
     decimal CarbsGrams,
-    int CalculationVersion);
+    int CalculationVersion,
+    Guid? RecipeId,
+    decimal? FinishedWeightGramsSnapshot,
+    IReadOnlyList<MealItemRecipeIngredientResponse> RecipeIngredients);

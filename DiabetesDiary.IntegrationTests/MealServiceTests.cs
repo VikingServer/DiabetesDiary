@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 using DiabetesDiary.Domain.Entities;
 using DiabetesDiary.Domain.Enums;
 using DiabetesDiary.Domain.Interfaces;
@@ -39,7 +39,7 @@ public sealed class MealServiceTests
         var request = Request(new CreateProductMealItemRequest(product.Id, 150m), new CreateManualCarbsMealItemRequest("  Ручная строка  ", 6m));
 
         var before = DateTime.UtcNow;
-        var service = new MealService(meals.Object, products.Object);
+        var service = new MealService(meals.Object, products.Object, new Mock<IRecipeRepository>(MockBehavior.Strict).Object);
 
         var result = await service.CreateAsync(userId, request, ct);
 
@@ -141,7 +141,7 @@ public sealed class MealServiceTests
 
         products.Setup(r => r.GetAvailableByIdAsync(productId, userId, ct)).ReturnsAsync(product);
 
-        var service = new MealService(meals.Object, products.Object);
+        var service = new MealService(meals.Object, products.Object, new Mock<IRecipeRepository>(MockBehavior.Strict).Object);
 
         // Первая строка корректна, ошибка возникает на второй.
         var request = Request(new CreateManualCarbsMealItemRequest("Ручная строка", 5m), new CreateProductMealItemRequest(productId, 100m));
@@ -162,7 +162,7 @@ public sealed class MealServiceTests
         var ct = TestContext.Current.CancellationToken;
         var meals = new Mock<IMealRepository>(MockBehavior.Strict);
         var products = new Mock<IFoodProductRepository>(MockBehavior.Strict);
-        var service = new MealService(meals.Object, products.Object);
+        var service = new MealService(meals.Object, products.Object, new Mock<IRecipeRepository>(MockBehavior.Strict).Object);
 
         var request = Request(new CreateManualCarbsMealItemRequest("Первая строка", 600m), new CreateManualCarbsMealItemRequest("Вторая строка", 500m));
 
@@ -191,7 +191,7 @@ public sealed class MealServiceTests
 
         products.Setup(r => r.GetAvailableByIdAsync(product.Id, userId, ct)).ReturnsAsync(product);
 
-        var service = new MealService(meals.Object, products.Object);
+        var service = new MealService(meals.Object, products.Object, new Mock<IRecipeRepository>(MockBehavior.Strict).Object);
         var request = Request(new CreateProductMealItemRequest(product.Id, 1001m));
 
         var exception = await Assert.ThrowsAsync<ValidationException>(() => service.CreateAsync(userId, request, ct));
@@ -210,7 +210,7 @@ public sealed class MealServiceTests
         var ct = TestContext.Current.CancellationToken;
         var meals = new Mock<IMealRepository>(MockBehavior.Strict);
         var products = new Mock<IFoodProductRepository>(MockBehavior.Strict);
-        var service = new MealService(meals.Object, products.Object);
+        var service = new MealService(meals.Object, products.Object, new Mock<IRecipeRepository>(MockBehavior.Strict).Object);
 
         var request = Request(new CreateManualCarbsMealItemRequest("   ", 5m));
 
@@ -244,7 +244,7 @@ public sealed class MealServiceTests
         meals.Setup(r => r.GetByUserIdAsync(userId, expectedBoundary, expectedBoundary, 5, 10, ct))
                           .ReturnsAsync((Items: page, TotalCount: 37));
 
-        var service = new MealService(meals.Object, products.Object);
+        var service = new MealService(meals.Object, products.Object, new Mock<IRecipeRepository>(MockBehavior.Strict).Object);
 
         var result = await service.GetAllAsync(userId, from, to, 5, 10, ct);
 
@@ -270,7 +270,7 @@ public sealed class MealServiceTests
         var ct = TestContext.Current.CancellationToken;
         var meals = new Mock<IMealRepository>(MockBehavior.Strict);
         var products = new Mock<IFoodProductRepository>(MockBehavior.Strict);
-        var service = new MealService(meals.Object, products.Object);
+        var service = new MealService(meals.Object, products.Object, new Mock<IRecipeRepository>(MockBehavior.Strict).Object);
 
         var exception = await Assert.ThrowsAsync<ValidationException>(
             () => service.GetAllAsync(
@@ -296,7 +296,7 @@ public sealed class MealServiceTests
         var ct = TestContext.Current.CancellationToken;
         var meals = new Mock<IMealRepository>(MockBehavior.Strict);
         var products = new Mock<IFoodProductRepository>(MockBehavior.Strict);
-        var service = new MealService(meals.Object, products.Object);
+        var service = new MealService(meals.Object, products.Object, new Mock<IRecipeRepository>(MockBehavior.Strict).Object);
 
         // Для UTC проверяем запрет минимальной даты;
         // для остальных Kind — запрет времени без нормализации в UTC.
@@ -321,7 +321,7 @@ public sealed class MealServiceTests
         var ct = TestContext.Current.CancellationToken;
         var meals = new Mock<IMealRepository>(MockBehavior.Strict);
         var products = new Mock<IFoodProductRepository>(MockBehavior.Strict);
-        var service = new MealService(meals.Object, products.Object);
+        var service = new MealService(meals.Object, products.Object, new Mock<IRecipeRepository>(MockBehavior.Strict).Object);
 
         var from = new DateTime(2026, 11, 3, 12, 31, 0, DateTimeKind.Utc);
         var to = from.AddMinutes(-1);
@@ -347,7 +347,7 @@ public sealed class MealServiceTests
 
         meals.Setup(r => r.GetByIdForUserAsync(meal.Id, userId, ct)).ReturnsAsync(found ? meal : null);
 
-        var service = new MealService(meals.Object, products.Object);
+        var service = new MealService(meals.Object, products.Object, new Mock<IRecipeRepository>(MockBehavior.Strict).Object);
 
         var result = await service.GetByIdAsync(meal.Id, userId, ct);
 
@@ -390,7 +390,7 @@ public sealed class MealServiceTests
             meals.InSequence(sequence).Setup(r => r.SaveChangesAsync(ct)).ReturnsAsync(2);
         }
 
-        var service = new MealService(meals.Object, products.Object);
+        var service = new MealService(meals.Object, products.Object, new Mock<IRecipeRepository>(MockBehavior.Strict).Object);
 
         var result = await service.DeleteAsync(meal.Id, userId, ct);
 
