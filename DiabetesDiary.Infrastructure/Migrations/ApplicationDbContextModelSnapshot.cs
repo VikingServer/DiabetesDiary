@@ -518,6 +518,28 @@ namespace DiabetesDiary.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("DiabetesDiary.Domain.Entities.RecipePhoto", b =>
+                {
+                    b.Property<Guid>("RecipeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("Content")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("RecipeId");
+
+                    b.ToTable("RecipePhotos", (string)null);
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", b =>
                 {
                     b.Property<Guid>("Id")
@@ -758,6 +780,15 @@ namespace DiabetesDiary.Infrastructure.Migrations
                     b.Navigation("FoodProduct");
 
                     b.Navigation("Recipe");
+                });
+
+            modelBuilder.Entity("DiabetesDiary.Domain.Entities.RecipePhoto", b =>
+                {
+                    b.HasOne("DiabetesDiary.Domain.Entities.Recipe", null)
+                        .WithOne()
+                        .HasForeignKey("DiabetesDiary.Domain.Entities.RecipePhoto", "RecipeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>

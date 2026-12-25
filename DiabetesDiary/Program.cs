@@ -152,6 +152,9 @@ builder.Services.AddScoped<IRepository<Meal>, Repository<Meal>>();
 builder.Services.AddScoped<IRecipeRepository, RecipeRepository>();
 builder.Services.AddScoped<IRecipeService, RecipeService>();
 
+builder.Services.AddScoped<IRecipePhotoRepository, RecipePhotoRepository>();
+builder.Services.AddScoped<IRecipePhotoService, RecipePhotoService>();
+
 builder.Services.AddScoped<IInsulinDoseRepository, InsulinDoseRepository>();
 builder.Services.AddScoped<IInsulinTypeRepository, InsulinTypeRepository>();
 builder.Services.AddScoped<IInsulinDoseService, InsulinDoseService>();
