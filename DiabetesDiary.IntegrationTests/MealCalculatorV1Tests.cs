@@ -168,6 +168,99 @@ public sealed class MealCalculatorV1Tests
         AssertFieldError(() => MealCalculatorV1.CalculateBreadUnits(Parse(carbs), Parse(coefficient)), field);
     }
 
+    [Fact]
+    public void RecipePortion_UsesAllIngredientsAndCorrectedFinishedWeight()
+    {
+        var ingredients = new[] { (WeightGrams: 100m, CarbsPer100Grams: 40m), (WeightGrams: 200m, CarbsPer100Grams: 10m) };
+
+        Assert.Equal(15m, MealCalculatorV1.CalculateRecipePortionCarbs(ingredients, 150m, 600m));
+        Assert.Equal(18m, MealCalculatorV1.CalculateRecipePortionCarbs(ingredients, 150m, 500m));
+        Assert.Equal(60m, MealCalculatorV1.CalculateRecipePortionCarbs(ingredients, 500m, 500m));
+    }
+
+    [Theory]
+    [InlineData("125.50", "12.34", "50.25", "251", "3.10")]
+    [InlineData("0.50", "1", "1", "1", "0.01")]
+    [InlineData("0.10", "4.99", "1", "1", "0")]
+    [InlineData("0.10", "5.01", "1", "1", "0.01")]
+    [InlineData("0.01", "100", "0.01", "0.01", "0.01")]
+    [InlineData("100000", "0", "5000", "100000", "0")]
+    [InlineData("100000", "20", "5000", "100000", "1000")]
+    [InlineData("100.000", "10.000", "100.000", "100.000", "10")]
+    public void RecipePortion_UsesDecimalAndRoundsOnlyFinalResult(string ingredientWeight, string nutrition, string portion, string finished, string expected)
+    {
+        var ingredients = new[] { (Parse(ingredientWeight), Parse(nutrition)) };
+        Assert.Equal(Parse(expected), MealCalculatorV1.CalculateRecipePortionCarbs(ingredients, Parse(portion), Parse(finished)));
+    }
+
+    [Fact]
+    public void RecipePortion_DoesNotRoundEachIngredientBeforeSumming()
+    {
+        var ingredients = new[] { (0.50m, 1m), (0.50m, 1m) };
+        // Каждый ингредиент даёт 0,005 г. Сначала суммируем, затем округляем порцию.
+        Assert.Equal(0.01m, MealCalculatorV1.CalculateRecipePortionCarbs(ingredients, 1m, 1m));
+    }
+
+    [Theory]
+    [InlineData("0", "100", "weightGrams")]
+    [InlineData("-0.01", "100", "weightGrams")]
+    [InlineData("5000.01", "100000", "weightGrams")]
+    [InlineData("0.001", "100", "weightGrams")]
+    [InlineData("100", "0", "finishedWeightGrams")]
+    [InlineData("100", "-1", "finishedWeightGrams")]
+    [InlineData("100", "100000.01", "finishedWeightGrams")]
+    [InlineData("100", "100.001", "finishedWeightGrams")]
+    [InlineData("100.01", "100", "weightGrams")]
+    [InlineData("79228162514264337593543950335", "100", "weightGrams")]
+    [InlineData("100", "79228162514264337593543950335", "finishedWeightGrams")]
+    public void RecipePortion_RejectsInvalidPortionAndFinishedWeights(string portion, string finished, string field)
+    {
+        AssertFieldError(() => MealCalculatorV1.CalculateRecipePortionCarbs(new[] { (100m, 10m) }, Parse(portion), Parse(finished)), field);
+    }
+
+    [Theory]
+    [InlineData("0", "10", "ingredients[1].weightGrams")]
+    [InlineData("-1", "10", "ingredients[1].weightGrams")]
+    [InlineData("100000.01", "10", "ingredients[1].weightGrams")]
+    [InlineData("12.345", "10", "ingredients[1].weightGrams")]
+    [InlineData("100", "-0.01", "ingredients[1].carbsPer100Grams")]
+    [InlineData("100", "100.01", "ingredients[1].carbsPer100Grams")]
+    [InlineData("100", "12.345", "ingredients[1].carbsPer100Grams")]
+    [InlineData("79228162514264337593543950335", "10", "ingredients[1].weightGrams")]
+    [InlineData("100", "79228162514264337593543950335", "ingredients[1].carbsPer100Grams")]
+    public void RecipePortion_RejectsInvalidIngredientWithIndexedField(string weight, string nutrition, string field)
+    {
+        var ingredients = new[] { (100m, 10m), (Parse(weight), Parse(nutrition)) };
+        AssertFieldError(() => MealCalculatorV1.CalculateRecipePortionCarbs(ingredients, 100m, 1000m), field);
+    }
+
+    [Fact]
+    public void RecipePortion_RejectsExcessCarbsBeforeRounding()
+    {
+        // 1000,002 округлились бы до 1000,00, но исходный результат уже превышает предел.
+        AssertFieldError(() => MealCalculatorV1.CalculateRecipePortionCarbs(new[] { (3333.34m, 30m) }, 1m, 1m), "carbsGrams");
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(200, true)]
+    [InlineData(201, false)]
+    public void RecipePortion_ValidatesIngredientCount(int count, bool valid)
+    {
+        var ingredients = Enumerable.Repeat((1m, 1m), count).ToArray();
+
+        if (valid)
+            Assert.Equal(2m, MealCalculatorV1.CalculateRecipePortionCarbs(ingredients, 1m, 1m));
+        else
+            AssertFieldError(() => MealCalculatorV1.CalculateRecipePortionCarbs(ingredients, 1m, 1m), "ingredients");
+    }
+
+    [Fact]
+    public void RecipePortion_RejectsMissingComposition()
+    {
+        Assert.Throws<ArgumentNullException>(() => MealCalculatorV1.CalculateRecipePortionCarbs(null!, 100m, 500m));
+    }
+
     private static void AssertFieldError(Action action, string field)
     {
         var exception = Assert.Throws<ValidationException>(action);

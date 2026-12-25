@@ -640,17 +640,397 @@ public sealed class MealsApiTests : IClassFixture<ApiFixture>
             var left = expectedItems[index];
             var right = actualItems[index];
 
-            foreach (var field in new[] { "id", "kind", "foodProductId", "nameSnapshot", "snapshotCreatedAt" })
+            foreach (var field in new[] { "id", "kind", "foodProductId", "nameSnapshot", "snapshotCreatedAt", "recipeId" })
                 Assert.Equal(left.GetProperty(field).GetString(), right.GetProperty(field).GetString());
 
-            foreach (var field in new[] { "weightGrams", "carbsPer100GramsSnapshot", "carbsGrams" })
+            foreach (var field in new[] { "weightGrams", "carbsPer100GramsSnapshot", "carbsGrams", "finishedWeightGramsSnapshot" })
             {
                 decimal? leftValue = left.GetProperty(field).ValueKind == JsonValueKind.Null ? null : left.GetProperty(field).GetDecimal();
                 decimal? rightValue = right.GetProperty(field).ValueKind == JsonValueKind.Null ? null : right.GetProperty(field).GetDecimal();
                 Assert.Equal(leftValue, rightValue);
             }
             Assert.Equal(left.GetProperty("calculationVersion").GetInt32(), right.GetProperty("calculationVersion").GetInt32());
+            Assert.Equal(left.GetProperty("recipeIngredients").GetRawText(), right.GetProperty("recipeIngredients").GetRawText());
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RecipePortion_Create_PersistsIndependentSnapshots(bool overrideFinishedWeight)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var account = await RegisterAsync();
+        using var client = account.Client;
+        var recipe = await SeedRecipeAsync(account.UserId);
+        object portion = overrideFinishedWeight
+            ? new { kind = "RecipePortion", recipeId = recipe.Id, weightGrams = 150m, finishedWeightGrams = 300m }
+            : new { kind = "RecipePortion", recipeId = recipe.Id, weightGrams = 150m };
+        var before = DateTime.UtcNow;
+        before = before.AddTicks(-(before.Ticks % TimeSpan.TicksPerMinute));
+        var created = await CreateAsync(client, Body(Manual(6m), portion));
+        var after = DateTime.UtcNow;
+        var mealId = created.GetProperty("id").GetGuid();
+        var expectedCarbs = overrideFinishedWeight ? 30m : 15m;
+        Assert.Equal(expectedCarbs + 6m, created.GetProperty("carbsGrams").GetDecimal());
+        Assert.Equal(overrideFinishedWeight ? 3m : 1.75m, created.GetProperty("breadUnits").GetDecimal());
+        var responseItem = Assert.Single(created.GetProperty("items").EnumerateArray(), i => i.GetProperty("kind").GetString() == "RecipePortion");
+        Assert.Equal("Тестовый рецепт", responseItem.GetProperty("nameSnapshot").GetString());
+        Assert.Equal(expectedCarbs, responseItem.GetProperty("carbsGrams").GetDecimal());
+        Assert.Equal(recipe.Id, responseItem.GetProperty("recipeId").GetGuid());
+        Assert.Equal(overrideFinishedWeight ? 300m : 600m, responseItem.GetProperty("finishedWeightGramsSnapshot").GetDecimal());
+        var responseIngredients = responseItem.GetProperty("recipeIngredients").EnumerateArray().ToArray();
+        Assert.Equal(2, responseIngredients.Length);
+        var responseIds = responseIngredients.Select(i => i.GetProperty("id").GetGuid()).ToArray();
+        Assert.Equal(responseIds.OrderBy(id => id), responseIds);
+        foreach (var source in recipe.Ingredients)
+        {
+            var snapshot = Assert.Single(responseIngredients, i => i.GetProperty("foodProductId").GetGuid() == source.FoodProductId);
+            Assert.NotEqual(Guid.Empty, snapshot.GetProperty("id").GetGuid());
+            Assert.Equal(source.ProductNameSnapshot, snapshot.GetProperty("productNameSnapshot").GetString());
+            Assert.Equal(source.WeightGrams, snapshot.GetProperty("weightGramsSnapshot").GetDecimal());
+            Assert.Equal(source.CarbsPer100GramsSnapshot, snapshot.GetProperty("carbsPer100GramsSnapshot").GetDecimal());
+        }
+        var manualResponse = Assert.Single(created.GetProperty("items").EnumerateArray(), i => i.GetProperty("kind").GetString() == "ManualCarbs");
+        Assert.Equal(JsonValueKind.Null, manualResponse.GetProperty("recipeId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, manualResponse.GetProperty("finishedWeightGramsSnapshot").ValueKind);
+        Assert.Empty(manualResponse.GetProperty("recipeIngredients").EnumerateArray());
+
+        // Меняем и архивируем источники после создания порции.
+        await using (var scope = _fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var source = await db.Recipes.Include(r => r.Ingredients).SingleAsync(r => r.Id == recipe.Id, ct);
+            source.Name = "Изменённый рецепт";
+            source.FinishedWeightGrams = 900m;
+            source.IsArchived = true;
+            foreach (var ingredient in source.Ingredients)
+            {
+                ingredient.WeightGrams = 1m;
+                ingredient.ProductNameSnapshot = "Изменённый снимок";
+                ingredient.CarbsPer100GramsSnapshot = 1m;
+            }
+            await db.SaveChangesAsync(ct);
+        }
+
+        await using var check = _fixture.Factory.Services.CreateAsyncScope();
+        var checkDb = check.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var saved = await checkDb.Meals.AsNoTracking().Include(m => m.Items).ThenInclude(i => i.RecipeIngredients)
+            .SingleAsync(m => m.Id == mealId, ct);
+        Assert.Equal(account.UserId, saved.UserId);
+        Assert.Equal(expectedCarbs + 6m, saved.CarbsGrams);
+        var item = Assert.Single(saved.Items, i => i.Kind == MealItemKind.RecipePortion);
+        Assert.Equal(responseItem.GetProperty("id").GetGuid(), item.Id);
+        Assert.Equal(recipe.Id, item.RecipeId);
+        Assert.Null(item.FoodProductId);
+        Assert.Null(item.CarbsPer100GramsSnapshot);
+        Assert.Equal("Тестовый рецепт", item.NameSnapshot);
+        Assert.Equal(150m, item.WeightGrams);
+        Assert.Equal(overrideFinishedWeight ? 300m : 600m, item.FinishedWeightGramsSnapshot);
+        Assert.Equal(expectedCarbs, item.CarbsGrams);
+        Assert.Equal(1, item.CalculationVersion);
+        Assert.NotNull(item.SnapshotCreatedAt);
+        Assert.InRange(item.SnapshotCreatedAt.Value, before, after);
+        Assert.Equal(DateTimeKind.Utc, item.SnapshotCreatedAt.Value.Kind);
+        Assert.Equal(0, item.SnapshotCreatedAt.Value.Ticks % TimeSpan.TicksPerMinute);
+        Assert.Equal(2, item.RecipeIngredients.Count);
+        foreach (var source in recipe.Ingredients)
+        {
+            var snapshot = Assert.Single(item.RecipeIngredients, i => i.FoodProductId == source.FoodProductId);
+            Assert.NotEqual(Guid.Empty, snapshot.Id);
+            Assert.NotEqual(source.Id, snapshot.Id);
+            Assert.Equal(item.Id, snapshot.MealItemId);
+            Assert.Equal(snapshot.Id, Assert.Single(responseIngredients,
+                i => i.GetProperty("foodProductId").GetGuid() == source.FoodProductId).GetProperty("id").GetGuid());
+            Assert.Equal(source.ProductNameSnapshot, snapshot.ProductNameSnapshot);
+            Assert.Equal(source.WeightGrams, snapshot.WeightGramsSnapshot);
+            Assert.Equal(source.CarbsPer100GramsSnapshot, snapshot.CarbsPer100GramsSnapshot);
+        }
+        var read = await GetJsonAsync(client, $"/api/meals/{mealId}");
+        AssertSameMeal(created, read);
+        var page = await GetJsonAsync(client, "/api/meals?skip=0&take=1");
+        Assert.Equal(1, page.GetProperty("totalCount").GetInt32());
+        AssertSameMeal(created, Assert.Single(page.GetProperty("items").EnumerateArray()));
+    }
+
+    [Theory]
+    [InlineData("foreign")]
+    [InlineData("archived")]
+    [InlineData("missing")]
+    public async Task RecipePortion_Create_UnavailableRecipeRejectsEntireMeal(string reason)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var account = await RegisterAsync();
+        using var client = account.Client;
+        var other = await RegisterAsync();
+        using var otherClient = other.Client;
+        var recipe = await SeedRecipeAsync(reason == "foreign" ? other.UserId : account.UserId, reason == "archived");
+        var recipeId = reason == "missing" ? Guid.NewGuid() : recipe.Id;
+        using var response = await client.PostAsJsonAsync("/api/meals",
+            Body(Manual(), new { kind = "RecipePortion", recipeId, weightGrams = 150m }), ct);
+        await ExpectProblemAsync(response, "items[1].recipeId");
+        await AssertNoMealsAsync(account.UserId);
+    }
+
+    [Fact]
+    public async Task RecipePortion_Create_PortionAboveRecipeOutputRejectsEntireMeal()
+    {
+        var account = await RegisterAsync();
+        using var client = account.Client;
+        var recipe = await SeedRecipeAsync(account.UserId);
+        using var response = await client.PostAsJsonAsync("/api/meals",
+            Body(Manual(), new { kind = "RecipePortion", recipeId = recipe.Id, weightGrams = 601m }), TestContext.Current.CancellationToken);
+        await ExpectProblemAsync(response, "items[1].weightGrams");
+        await AssertNoMealsAsync(account.UserId);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RecipePortion_Update_UsesSavedSnapshotsAfterRecipeEdit(bool changeWeight)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var account = await RegisterAsync();
+        using var client = account.Client;
+        var recipe = await SeedRecipeAsync(account.UserId);
+        var created = await CreateAsync(client, Body(new { kind = "RecipePortion", recipeId = recipe.Id, weightGrams = 150m }));
+        var mealId = created.GetProperty("id").GetGuid();
+        var originalRow = Assert.Single(created.GetProperty("items").EnumerateArray());
+        var itemId = originalRow.GetProperty("id").GetGuid();
+        await using (var scope = _fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var source = await db.Recipes.Include(r => r.Ingredients).SingleAsync(r => r.Id == recipe.Id, ct);
+            source.Name = "Изменённый рецепт";
+            source.IsArchived = true;
+            source.FinishedWeightGrams = 900m;
+            foreach (var ingredient in source.Ingredients)
+            {
+                ingredient.WeightGrams = 1m;
+                ingredient.CarbsPer100GramsSnapshot = 1m;
+                ingredient.ProductNameSnapshot = "Изменённый ингредиент";
+            }
+            await db.SaveChangesAsync(ct);
+        }
+        var weight = changeWeight ? 300m : 150m;
+        using var response = await client.PutAsJsonAsync($"/api/meals/{mealId}",
+            Body(new { kind = "RecipePortion", id = itemId, recipeId = recipe.Id, weightGrams = weight }), ct);
+        await ExpectStatusAsync(response, HttpStatusCode.OK);
+        var updated = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+        Assert.Equal(changeWeight ? 30m : 15m, updated.GetProperty("carbsGrams").GetDecimal());
+        Assert.Equal(changeWeight ? 2.5m : 1.25m, updated.GetProperty("breadUnits").GetDecimal());
+        var row = Assert.Single(updated.GetProperty("items").EnumerateArray());
+        Assert.Equal(itemId, row.GetProperty("id").GetGuid());
+        Assert.Equal("Тестовый рецепт", row.GetProperty("nameSnapshot").GetString());
+        Assert.Equal(originalRow.GetProperty("snapshotCreatedAt").GetString(), row.GetProperty("snapshotCreatedAt").GetString());
+        Assert.Equal(recipe.Id, row.GetProperty("recipeId").GetGuid());
+        Assert.Equal(600m, row.GetProperty("finishedWeightGramsSnapshot").GetDecimal());
+        Assert.Equal(originalRow.GetProperty("recipeIngredients").GetRawText(), row.GetProperty("recipeIngredients").GetRawText());
+        AssertSameMeal(updated, await GetJsonAsync(client, $"/api/meals/{mealId}"));
+        await using var check = _fixture.Factory.Services.CreateAsyncScope();
+        var checkDb = check.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var saved = await checkDb.MealItems.AsNoTracking().Include(i => i.RecipeIngredients).SingleAsync(i => i.Id == itemId, ct);
+        Assert.Equal(weight, saved.WeightGrams);
+        Assert.Equal(changeWeight ? 30m : 15m, saved.CarbsGrams);
+        Assert.Equal(600m, saved.FinishedWeightGramsSnapshot);
+        Assert.Equal(recipe.Id, saved.RecipeId);
+        Assert.Equal(1, saved.CalculationVersion);
+        Assert.Equal(2, saved.RecipeIngredients.Count);
+        foreach (var ingredient in recipe.Ingredients)
+        {
+            var snapshot = Assert.Single(saved.RecipeIngredients, i => i.FoodProductId == ingredient.FoodProductId);
+            Assert.Equal(ingredient.WeightGrams, snapshot.WeightGramsSnapshot);
+            Assert.Equal(ingredient.CarbsPer100GramsSnapshot, snapshot.CarbsPer100GramsSnapshot);
+            Assert.Equal(ingredient.ProductNameSnapshot, snapshot.ProductNameSnapshot);
+        }
+    }
+
+    [Theory]
+    [InlineData("recipeId", "null", "items[1].recipeId")]
+    [InlineData("finishedWeightGrams", "null", "items[1].finishedWeightGrams")]
+    [InlineData("finishedWeightGrams", "0", "items[1].finishedWeightGrams")]
+    [InlineData("finishedWeightGrams", "-1", "items[1].finishedWeightGrams")]
+    [InlineData("finishedWeightGrams", "100000.01", "items[1].finishedWeightGrams")]
+    [InlineData("finishedWeightGrams", "300.001", "items[1].finishedWeightGrams")]
+    [InlineData("finishedWeightGrams", "100", "items[1].weightGrams")]
+    [InlineData("weightGrams", "601", "items[1].weightGrams")]
+    public async Task RecipePortion_Update_InvalidChangeDoesNotSaveOtherRows(string property, string json, string field)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var account = await RegisterAsync();
+        using var client = account.Client;
+        var recipe = await SeedRecipeAsync(account.UserId);
+        var created = await CreateAsync(client, Body(Manual(6m), new { kind = "RecipePortion", recipeId = recipe.Id, weightGrams = 150m }));
+        var mealId = created.GetProperty("id").GetGuid();
+        var rows = created.GetProperty("items").EnumerateArray().ToArray();
+        var itemId = Assert.Single(rows, i => i.GetProperty("kind").GetString() == "RecipePortion").GetProperty("id").GetGuid();
+        var manualId = Assert.Single(rows, i => i.GetProperty("kind").GetString() == "ManualCarbs").GetProperty("id").GetGuid();
+        var portion = new Dictionary<string, object>
+        {
+            ["kind"] = "RecipePortion",
+            ["id"] = itemId,
+            ["recipeId"] = recipe.Id,
+            ["weightGrams"] = 150m
+        };
+        portion[property] = property == "recipeId" ? Guid.NewGuid() : JsonSerializer.Deserialize<JsonElement>(json);
+        using var response = await client.PutAsJsonAsync($"/api/meals/{mealId}",
+            Body(new { kind = "ManualCarbs", id = manualId, name = "Изменённая строка", carbsGrams = 12m }, portion), ct);
+        await ExpectProblemAsync(response, field);
+        AssertSameMeal(created, await GetJsonAsync(client, $"/api/meals/{mealId}"));
+        await using var scope = _fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var saved = await db.Meals.AsNoTracking().Include(m => m.Items).SingleAsync(m => m.Id == mealId, ct);
+        Assert.Equal(21m, saved.CarbsGrams);
+        Assert.Equal(6m, Assert.Single(saved.Items, i => i.Id == manualId).CarbsGrams);
+        Assert.Equal(150m, Assert.Single(saved.Items, i => i.Id == itemId).WeightGrams);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RecipePortion_Update_AddsNewPortionWithOptionalOutput(bool overrideFinishedWeight)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var account = await RegisterAsync();
+        using var client = account.Client;
+        var recipe = await SeedRecipeAsync(account.UserId);
+        var product = await SeedProductAsync(account.UserId);
+        var created = await CreateAsync(client, Body(Product(product.Id)));
+        var mealId = created.GetProperty("id").GetGuid();
+        var productItemId = Assert.Single(created.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid();
+        var oldSnapshotTime = new DateTime(2020, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        await using (var setup = _fixture.Factory.Services.CreateAsyncScope())
+        {
+            var setupDb = setup.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var oldItem = await setupDb.MealItems.SingleAsync(i => i.Id == productItemId, ct);
+            oldItem.SnapshotCreatedAt = oldSnapshotTime;
+            await setupDb.SaveChangesAsync(ct);
+        }
+        object portion = overrideFinishedWeight
+            ? new { kind = "RecipePortion", recipeId = recipe.Id, weightGrams = 150m, finishedWeightGrams = 300m }
+            : new { kind = "RecipePortion", recipeId = recipe.Id, weightGrams = 150m };
+        var before = DateTime.UtcNow;
+        before = before.AddTicks(-(before.Ticks % TimeSpan.TicksPerMinute));
+        using var response = await client.PutAsJsonAsync($"/api/meals/{mealId}",
+            Body(new { kind = "Product", id = productItemId, foodProductId = product.Id, weightGrams = 150m }, portion), ct);
+        var after = DateTime.UtcNow;
+        await ExpectStatusAsync(response, HttpStatusCode.OK);
+        var updated = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+        Assert.Equal(overrideFinishedWeight ? 60m : 45m, updated.GetProperty("carbsGrams").GetDecimal());
+        await using var scope = _fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var saved = await db.MealItems.AsNoTracking().Include(i => i.RecipeIngredients)
+            .SingleAsync(i => i.MealId == mealId && i.Kind == MealItemKind.RecipePortion, ct);
+        Assert.NotEqual(Guid.Empty, saved.Id);
+        Assert.Equal(overrideFinishedWeight ? 300m : 600m, saved.FinishedWeightGramsSnapshot);
+        Assert.Equal(overrideFinishedWeight ? 30m : 15m, saved.CarbsGrams);
+        Assert.Equal(2, saved.RecipeIngredients.Count);
+        Assert.NotNull(saved.SnapshotCreatedAt);
+        Assert.InRange(saved.SnapshotCreatedAt.Value, before, after);
+        Assert.Equal(DateTimeKind.Utc, saved.SnapshotCreatedAt.Value.Kind);
+        Assert.Equal(0, saved.SnapshotCreatedAt.Value.Ticks % TimeSpan.TicksPerMinute);
+        var oldSaved = await db.MealItems.AsNoTracking().SingleAsync(i => i.Id == productItemId, ct);
+        Assert.Equal(oldSnapshotTime, oldSaved.SnapshotCreatedAt);
+        var responseItems = updated.GetProperty("items").EnumerateArray().ToArray();
+        Assert.Equal(saved.SnapshotCreatedAt.Value, Assert.Single(responseItems,
+            i => i.GetProperty("id").GetGuid() == saved.Id).GetProperty("snapshotCreatedAt").GetDateTime());
+        Assert.Equal(oldSnapshotTime, Assert.Single(responseItems,
+            i => i.GetProperty("id").GetGuid() == productItemId).GetProperty("snapshotCreatedAt").GetDateTime());
+    }
+
+    [Theory]
+    [InlineData("150", "300", "30", "3")]
+    [InlineData("300", "300", "60", "5.5")]
+    [InlineData("150", "600", "15", "1.75")]
+    [InlineData("0.01", "0.01", "60", "5.5")]
+    [InlineData("150", "100000", "0.09", "0.51")]
+    public async Task RecipePortion_Update_CorrectsOutputUsingSavedComposition(
+        string weightText, string outputText, string carbsText, string breadUnitsText)
+    {
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        var weight = decimal.Parse(weightText, culture);
+        var output = decimal.Parse(outputText, culture);
+        var expectedCarbs = decimal.Parse(carbsText, culture);
+        var expectedBreadUnits = decimal.Parse(breadUnitsText, culture);
+        var ct = TestContext.Current.CancellationToken;
+        var account = await RegisterAsync();
+        using var client = account.Client;
+        var recipe = await SeedRecipeAsync(account.UserId);
+        var created = await CreateAsync(client, Body(Manual(6m), new { kind = "RecipePortion", recipeId = recipe.Id, weightGrams = 150m }));
+        var mealId = created.GetProperty("id").GetGuid();
+        var rows = created.GetProperty("items").EnumerateArray().ToArray();
+        var original = Assert.Single(rows, i => i.GetProperty("kind").GetString() == "RecipePortion");
+        var itemId = original.GetProperty("id").GetGuid();
+        var manualId = Assert.Single(rows, i => i.GetProperty("kind").GetString() == "ManualCarbs").GetProperty("id").GetGuid();
+        await using (var scope = _fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var source = await db.Recipes.Include(r => r.Ingredients).SingleAsync(r => r.Id == recipe.Id, ct);
+            source.IsArchived = true;
+            source.FinishedWeightGrams = 900m;
+            foreach (var ingredient in source.Ingredients)
+                ingredient.CarbsPer100GramsSnapshot = 1m;
+            await db.SaveChangesAsync(ct);
+        }
+        using var response = await client.PutAsJsonAsync($"/api/meals/{mealId}", Body(
+            new { kind = "ManualCarbs", id = manualId, name = "Ручной ввод", carbsGrams = 6m },
+            new { kind = "RecipePortion", id = itemId, recipeId = recipe.Id, weightGrams = weight, finishedWeightGrams = output }), ct);
+        await ExpectStatusAsync(response, HttpStatusCode.OK);
+        var updated = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+        Assert.Equal(expectedCarbs + 6m, updated.GetProperty("carbsGrams").GetDecimal());
+        Assert.Equal(expectedBreadUnits, updated.GetProperty("breadUnits").GetDecimal());
+        var row = Assert.Single(updated.GetProperty("items").EnumerateArray(), i => i.GetProperty("id").GetGuid() == itemId);
+        Assert.Equal(expectedCarbs, row.GetProperty("carbsGrams").GetDecimal());
+        Assert.Equal(weight, row.GetProperty("weightGrams").GetDecimal());
+        Assert.Equal(output, row.GetProperty("finishedWeightGramsSnapshot").GetDecimal());
+        foreach (var field in new[] { "recipeId", "nameSnapshot", "snapshotCreatedAt", "recipeIngredients", "calculationVersion" })
+            Assert.Equal(original.GetProperty(field).GetRawText(), row.GetProperty(field).GetRawText());
+        AssertSameMeal(updated, await GetJsonAsync(client, $"/api/meals/{mealId}"));
+
+        // Следующее редактирование без finishedWeightGrams сохраняет исправленный выход.
+        using var repeated = await client.PutAsJsonAsync($"/api/meals/{mealId}", Body(
+            new { kind = "ManualCarbs", id = manualId, name = "Ручной ввод", carbsGrams = 6m },
+            new { kind = "RecipePortion", id = itemId, recipeId = recipe.Id, weightGrams = weight }), ct);
+        await ExpectStatusAsync(repeated, HttpStatusCode.OK);
+        AssertSameMeal(updated, await repeated.Content.ReadFromJsonAsync<JsonElement>(ct));
+        AssertSameMeal(updated, await GetJsonAsync(client, $"/api/meals/{mealId}"));
+    }
+
+    private async Task<Recipe> SeedRecipeAsync(Guid userId, bool archived = false)
+    {
+        var first = await SeedProductAsync(userId);
+        var second = await SeedProductAsync(null);
+        var recipe = new Recipe
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            Name = "Тестовый рецепт",
+            FinishedWeightGrams = 600m,
+            IsArchived = archived
+        };
+        recipe.Ingredients.Add(new RecipeIngredient
+        {
+            Id = Guid.NewGuid(),
+            RecipeId = recipe.Id,
+            FoodProductId = first.Id,
+            ProductNameSnapshot = "Первый снимок",
+            WeightGrams = 200m,
+            CarbsPer100GramsSnapshot = 25m
+        });
+        recipe.Ingredients.Add(new RecipeIngredient
+        {
+            Id = Guid.NewGuid(),
+            RecipeId = recipe.Id,
+            FoodProductId = second.Id,
+            ProductNameSnapshot = "Второй снимок",
+            WeightGrams = 100m,
+            CarbsPer100GramsSnapshot = 10m
+        });
+        await using var scope = _fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        db.Recipes.Add(recipe);
+        await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        return recipe;
     }
 
     private static object Manual(decimal carbs = 24m, string name = "Ручной ввод") => new { kind = "ManualCarbs", name, carbsGrams = carbs };

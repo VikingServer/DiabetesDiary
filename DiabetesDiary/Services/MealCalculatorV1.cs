@@ -29,8 +29,7 @@ public static class MealCalculatorV1
         return carbsGrams;
     }
 
-    public static decimal CalculateMealCarbs(
-    IReadOnlyCollection<decimal> itemCarbs)
+    public static decimal CalculateMealCarbs(IReadOnlyCollection<decimal> itemCarbs)
     {
         ArgumentNullException.ThrowIfNull(itemCarbs);
 
@@ -52,15 +51,58 @@ public static class MealCalculatorV1
         return total;
     }
 
-    public static decimal CalculateBreadUnits(
-        decimal carbsGrams,
-        decimal carbsGramsPerBreadUnit)
+    public static decimal CalculateBreadUnits(decimal carbsGrams, decimal carbsGramsPerBreadUnit)
     {
         ValidateNumber(carbsGrams, 0m, 1000m, "carbsGrams", "Углеводы должны быть от 0 до 1000 г.");
 
         ValidateNumber(carbsGramsPerBreadUnit, 12m, 12m, "carbsGramsPerBreadUnit", "Коэффициент первой версии должен быть равен 12.");
 
         return decimal.Round(carbsGrams / carbsGramsPerBreadUnit, 2, MidpointRounding.AwayFromZero);
+    }
+
+    public static decimal CalculateRecipePortionCarbs(IReadOnlyCollection<(decimal WeightGrams, decimal CarbsPer100Grams)> ingredients,
+                                                       decimal weightGrams,
+                                                       decimal finishedWeightGrams)
+    {
+        ArgumentNullException.ThrowIfNull(ingredients);
+
+        ValidateNumber(weightGrams, 0.01m, 5000m, "weightGrams", "Вес порции должен быть от 0,01 до 5000 г.");
+
+        ValidateNumber(finishedWeightGrams, 0.01m, 100000m, "finishedWeightGrams", "Выход блюда должен быть от 0,01 до 100000 г.");
+
+        if (weightGrams > finishedWeightGrams)
+            throw Error("Вес порции не должен превышать выход блюда.", "weightGrams");
+
+        if (ingredients.Count < 1 || ingredients.Count > 200)
+            throw Error("Рецепт должен содержать от 1 до 200 ингредиентов.", "ingredients");
+
+        decimal totalCarbs = 0m;
+        var index = 0;
+
+        foreach (var ingredient in ingredients)
+        {
+            var prefix = $"ingredients[{index}]";
+
+            ValidateNumber(
+                ingredient.WeightGrams, 0.01m, 100000m,
+                $"{prefix}.weightGrams", "Вес ингредиента должен быть от 0,01 до 100000 г.");
+
+            ValidateNumber(
+                ingredient.CarbsPer100Grams, 0m, 100m,
+                $"{prefix}.carbsPer100Grams", "Углеводы на 100 г должны быть от 0 до 100.");
+
+            var ingredientCarbs = ingredient.WeightGrams * ingredient.CarbsPer100Grams / 100m;
+            totalCarbs += ingredientCarbs;
+
+            index++;
+        }
+
+        var portionCarbs = totalCarbs * weightGrams / finishedWeightGrams;
+
+        if (portionCarbs > 1000m)
+            throw Error("Углеводы порции не должны превышать 1000 г.", "carbsGrams");
+
+        return decimal.Round(portionCarbs, 2, MidpointRounding.AwayFromZero);
     }
 
     private static void ValidateNumber(decimal value, decimal min, decimal max, string field, string rangeMessage)

@@ -21,6 +21,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
     public DbSet<FoodProduct> FoodProducts => Set<FoodProduct>();
 
     public DbSet<Recipe> Recipes => Set<Recipe>();
+    public DbSet<RecipePhoto> RecipePhotos => Set<RecipePhoto>();
     public DbSet<RecipeIngredient> RecipeIngredients => Set<RecipeIngredient>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

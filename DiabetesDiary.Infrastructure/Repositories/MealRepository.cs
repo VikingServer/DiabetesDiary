@@ -35,20 +35,27 @@ public class MealRepository : IMealRepository
 
         var totalCount = await query.CountAsync(cancellationToken);
 
-        var items = await query.OrderByDescending(m => m.DateTime).ThenBy(m => m.Id).Skip(skip).Take(take).Include(m => m.Items).ToListAsync(cancellationToken);
+        var items = await query.OrderByDescending(meal => meal.DateTime)
+                               .ThenBy(meal => meal.Id)
+                               .Skip(skip)
+                               .Take(take)
+                               .Include(meal => meal.Items)
+                               .ThenInclude(item => item.RecipeIngredients)
+                               .ToListAsync(cancellationToken);
 
         return (items, totalCount);
     }
 
     public async Task<Meal?> GetByIdForUserAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
-        return await _context.Meals.AsNoTracking().Include(m => m.Items)
-                                   .SingleOrDefaultAsync(m => m.Id == id && m.UserId == userId, cancellationToken);
+        return await _context.Meals.AsNoTracking().Include(meal => meal.Items).ThenInclude(item => item.RecipeIngredients)
+                                   .SingleOrDefaultAsync(meal => meal.Id == id && meal.UserId == userId, cancellationToken);
     }
 
     public async Task<Meal?> GetOwnedByIdAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
-        return await _context.Meals.Include(m => m.Items).SingleOrDefaultAsync(m => m.Id == id && m.UserId == userId, cancellationToken);
+        return await _context.Meals.Include(meal => meal.Items).ThenInclude(item => item.RecipeIngredients)
+                                   .SingleOrDefaultAsync(meal => meal.Id == id && meal.UserId == userId, cancellationToken);
     }
 
     public async Task AddAsync(Meal meal, CancellationToken cancellationToken = default)

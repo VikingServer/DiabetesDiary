@@ -96,7 +96,6 @@ public sealed class MealRequestTests : IClassFixture<MealRequestFixture>
     }
 
     [Theory]
-    [InlineData("\"RecipePortion\"")]
     [InlineData("\"Unknown\"")]
     [InlineData("null")]
     public void UnsupportedKind_IsRejected(string kind)

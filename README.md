@@ -117,7 +117,7 @@ Meal entries use a `kind` discriminator: `Product`, `ManualCarbs`, or `RecipePor
 - Recipe portions copy the recipe's ingredient snapshots and use the portion weight and finished dish weight to calculate carbohydrates. A new portion can use the recipe's finished weight or an explicitly supplied value.
 - Later edits to products or recipes do not automatically change saved meal snapshots.
 - `PUT` uses an existing entry's `id` to update it. Entries without an ID are added; omitted existing entries are removed. Existing entries cannot switch kind or source product/recipe.
-- Existing recipe portions recalculate weight changes using saved ingredient snapshots. Changing their finished dish weight is currently rejected; supporting that correction remains unfinished.
+- Existing recipe portions recalculate changes to portion weight or finished dish weight using saved ingredient snapshots and the stored calculation version. Omit `finishedWeightGrams` to keep the saved output; explicit `null` is rejected. Corrections preserve ingredient snapshots and `snapshotCreatedAt`.
 - Responses include `snapshotCreatedAt`; recipe portions also include `recipeId`, `finishedWeightGramsSnapshot`, and `recipeIngredients`.
 
 Nutrition inputs use at most two decimal places. Product and portion carbohydrates are rounded to two decimal places using `MidpointRounding.AwayFromZero`. Meal carbohydrates are the sum of saved entry values. Bread units (XE) use **12 g of carbohydrates per unit**, rounded to two decimal places. Calculation version 1 is stored on each entry.

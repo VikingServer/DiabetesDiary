@@ -1,4 +1,11 @@
-﻿using System.Net;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using DiabetesDiary.Controllers;
+using DiabetesDiary.Services;
+using System.Security.Claims;
+using SkiaSharp;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -20,7 +27,247 @@ public sealed class RecipesApiTests : IClassFixture<ApiFixture>
 
     public RecipesApiTests(ApiFixture fixture) => _fixture = fixture;
 
+    [Fact]
+    public async Task Photo_Replacement_UpdatesSingleDatabaseRow()
+    {
+        var account = await RegisterAsync();
+        using var client = account.Client;
+        var product = await SeedProductAsync(account.UserId);
+        var recipe = await CreateAsync(client, product.Id);
+        var path = $"/api/recipes/{recipe.Id}/photo";
+        var ct = TestContext.Current.CancellationToken;
+
+        using var missing = await client.GetAsync(path, ct);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+
+        foreach (var color in new[] { "black", "white" })
+        {
+            var bytes = PhotoBytes(color);
+            using var put = await UploadAsync(client, path, bytes);
+            Assert.Equal(HttpStatusCode.NoContent, put.StatusCode);
+
+            using var get = await client.GetAsync(path, ct);
+            Assert.Equal(HttpStatusCode.OK, get.StatusCode);
+            Assert.Equal("image/png", get.Content.Headers.ContentType?.MediaType);
+            Assert.Equal(bytes, await get.Content.ReadAsByteArrayAsync(ct));
+
+            using var scope = _fixture.Factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var photo = await db.RecipePhotos.AsNoTracking().SingleAsync(item => item.RecipeId == recipe.Id, ct);
+            Assert.Equal(bytes, photo.Content);
+            Assert.Equal("image/png", photo.ContentType);
+        }
+    }
+
+    [Fact]
+    public async Task Photo_OtherUser_CannotCreateReadOrReplace()
+    {
+        var owner = await RegisterAsync();
+        using var client = owner.Client;
+        using var other = (await RegisterAsync()).Client;
+        var product = await SeedProductAsync(owner.UserId);
+        var recipe = await CreateAsync(client, product.Id);
+        var path = $"/api/recipes/{recipe.Id}/photo";
+        var ct = TestContext.Current.CancellationToken;
+        var original = PhotoBytes("black");
+
+        using var create = await UploadAsync(other, path, PhotoBytes("white"));
+        Assert.Equal(HttpStatusCode.NotFound, create.StatusCode);
+        using var missing = await client.GetAsync(path, ct);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+
+        using var put = await UploadAsync(client, path, original);
+        Assert.Equal(HttpStatusCode.NoContent, put.StatusCode);
+        using var read = await other.GetAsync(path, ct);
+        Assert.Equal(HttpStatusCode.NotFound, read.StatusCode);
+        using var replace = await UploadAsync(other, path, PhotoBytes("white"));
+        Assert.Equal(HttpStatusCode.NotFound, replace.StatusCode);
+        Assert.Equal(original, await client.GetByteArrayAsync(path, ct));
+    }
+
     [Theory]
+    [InlineData("jpeg", HttpStatusCode.BadRequest)]
+    [InlineData("png", HttpStatusCode.BadRequest)]
+    [InlineData("webp", HttpStatusCode.BadRequest)]
+    [InlineData("width", HttpStatusCode.BadRequest)]
+    [InlineData("animation", HttpStatusCode.BadRequest)]
+    [InlineData("damagedPixels", HttpStatusCode.BadRequest)]
+    [InlineData("pixels", HttpStatusCode.BadRequest)]
+    [InlineData("oversized", HttpStatusCode.RequestEntityTooLarge)]
+    public async Task Photo_RejectedReplacement_PreservesOriginal(string scenario, HttpStatusCode expected)
+    {
+        var account = await RegisterAsync();
+        using var client = account.Client;
+        var product = await SeedProductAsync(account.UserId);
+        var recipe = await CreateAsync(client, product.Id);
+        var path = $"/api/recipes/{recipe.Id}/photo";
+        var original = PhotoBytes("black");
+        using var saved = await UploadAsync(client, path, original);
+        Assert.Equal(HttpStatusCode.NoContent, saved.StatusCode);
+
+        byte[] invalid = scenario switch
+        {
+            "jpeg" => [255, 216, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            "png" => PhotoBytes("white")[..33],
+            "webp" => "RIFF0000WEBP"u8.ToArray(),
+            // Two synthetic 2x2 WebP frames, red and blue.
+            "animation" => Convert.FromBase64String(
+                "UklGRoQAAABXRUJQVlA4WAoAAAACAAAAAQAAAQAAQU5JTQYAAAAAAAAAAABBTk1GKAAAAAAAAAAAAAEAAAEAAGQAAAJWUDhMDwAAAC8BQAAABxD9j/4HIqL/AQBBTk1GKAAAAAAAAAAAAAEAAAEAAGQAAABWUDhMDwAAAC8BQAAABxDR//4HIqL/AQA="),
+            "damagedPixels" => CorruptPixels(),
+            "width" => LargePng(8193, 1),
+            "pixels" => LargePng(4001, 4000),
+            "oversized" => new byte[5 * 1024 * 1024 + 1],
+            _ => throw new ArgumentOutOfRangeException(nameof(scenario))
+        };
+
+        using var response = await UploadAsync(client, path, invalid);
+        Assert.Equal(expected, response.StatusCode);
+        Assert.Equal(original, await client.GetByteArrayAsync(path, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task Photo_ExactlyFiveMiB_CanBeSaved()
+    {
+        var account = await RegisterAsync();
+        using var client = account.Client;
+        var product = await SeedProductAsync(account.UserId);
+        var recipe = await CreateAsync(client, product.Id);
+        var path = $"/api/recipes/{recipe.Id}/photo";
+        var bytes = CreateBoundaryJpeg();
+        Assert.Equal(5 * 1024 * 1024, bytes.Length);
+        using var response = await UploadAsync(client, path, bytes);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(bytes, await client.GetByteArrayAsync(path, TestContext.Current.CancellationToken));
+    }
+
+    private static byte[] CorruptPixels()
+    {
+        var bytes = PhotoBytes("white");
+        var offset = bytes.AsSpan().IndexOf("IDAT"u8);
+        Assert.True(offset > 0);
+        bytes[offset + 4] = 0;
+        using var codec = SKCodec.Create(new MemoryStream(bytes));
+        Assert.NotNull(codec);
+        Assert.Equal(1, codec.Info.Width);
+        Assert.Equal(1, codec.Info.Height);
+        return bytes;
+    }
+
+    [Fact]
+    public async Task Photo_WebP_ReturnsOriginalBytesAndMediaType()
+    {
+        var account = await RegisterAsync();
+        using var client = account.Client;
+        var product = await SeedProductAsync(account.UserId);
+        var recipe = await CreateAsync(client, product.Id);
+        var path = $"/api/recipes/{recipe.Id}/photo";
+        var bytes = EncodeImage(2, 2, SKColors.Blue, SKEncodedImageFormat.Webp);
+        using var put = await UploadAsync(client, path, bytes);
+        Assert.Equal(HttpStatusCode.NoContent, put.StatusCode);
+        var ct = TestContext.Current.CancellationToken;
+        using var get = await client.GetAsync(path, ct);
+        Assert.Equal(HttpStatusCode.OK, get.StatusCode);
+        Assert.Equal("image/webp", get.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(bytes, await get.Content.ReadAsByteArrayAsync(ct));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Photo_Kestrel_RejectsOversizedMultipartAndPreservesOriginal(bool chunked)
+    {
+        var account = await RegisterAsync();
+        using var client = account.Client;
+        var product = await SeedProductAsync(account.UserId);
+        var recipe = await CreateAsync(client, product.Id);
+        var path = $"/api/recipes/{recipe.Id}/photo";
+        var original = PhotoBytes("black");
+        using var saved = await UploadAsync(client, path, original);
+        Assert.Equal(HttpStatusCode.NoContent, saved.StatusCode);
+
+        // TestServer does not enforce Kestrel request limits. Reuse the fixture's database and service.
+        using var scope = _fixture.Factory.Services.CreateScope();
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseKestrel().UseUrls("http://127.0.0.1:0");
+        builder.Services.AddControllers().AddApplicationPart(typeof(RecipePhotosController).Assembly);
+        builder.Services.AddAuthorization();
+        builder.Services.AddSingleton(scope.ServiceProvider.GetRequiredService<IRecipePhotoService>());
+        await using var app = builder.Build();
+        app.Use(async (context, next) =>
+        {
+            if (context.Request.ContentLength.HasValue == chunked)
+            {
+                context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+                return;
+            }
+
+            context.User = new ClaimsPrincipal(new ClaimsIdentity(
+                [new Claim(ClaimTypes.NameIdentifier, account.UserId.ToString())], "Test"));
+            await next();
+        });
+        app.UseAuthorization();
+        app.MapControllers();
+        var ct = TestContext.Current.CancellationToken;
+        await app.StartAsync(ct);
+        using var http = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        http.DefaultRequestHeaders.ExpectContinue = true;
+        if (chunked)
+            http.DefaultRequestHeaders.TransferEncodingChunked = true;
+        using var form = new MultipartFormDataContent();
+        form.Add(new ByteArrayContent(new byte[65537]), "padding");
+        form.Add(new ByteArrayContent(CreateBoundaryJpeg()), "photo", "test.jpg");
+        using var response = await http.PutAsync(path, form, ct);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+        Assert.Equal(original, await client.GetByteArrayAsync(path, ct));
+    }
+
+    private static byte[] CreateBoundaryJpeg()
+    {
+        var bytes = EncodeImage(1, 1, SKColors.Black, SKEncodedImageFormat.Jpeg);
+        using var result = new MemoryStream();
+        result.Write(bytes, 0, 2);
+        // JPEG COM segments contain a two-byte length including the length field.
+        var remaining = 5 * 1024 * 1024 - bytes.Length;
+        while (remaining > 0)
+        {
+            var size = Math.Min(remaining, 65000);
+            if (remaining > size && remaining - size < 4)
+                size -= 4;
+
+            result.Write([255, 254, (byte)((size - 2) >> 8), (byte)(size - 2)]);
+            result.Write(new byte[size - 4]);
+            remaining -= size;
+        }
+
+        result.Write(bytes.AsSpan(2));
+        return result.ToArray();
+    }
+
+    private static byte[] LargePng(int width, int height) =>
+        EncodeImage(width, height, SKColors.Black, SKEncodedImageFormat.Png);
+
+    private static byte[] PhotoBytes(string color) =>
+        EncodeImage(1, 1, color == "black" ? SKColors.Black : SKColors.White, SKEncodedImageFormat.Png);
+
+    private static byte[] EncodeImage(int width, int height, SKColor color, SKEncodedImageFormat format)
+    {
+        using var bitmap = new SKBitmap(width, height);
+        bitmap.Erase(color);
+        using var image = SKImage.FromBitmap(bitmap);
+        using var encoded = image.Encode(format, 90);
+        return encoded.ToArray();
+    }
+
+    private static async Task<HttpResponseMessage> UploadAsync(HttpClient client, string path, byte[] bytes)
+    {
+        using var form = new MultipartFormDataContent();
+        form.Add(new ByteArrayContent(bytes), "photo", "test.png");
+        return await client.PutAsync(path, form, TestContext.Current.CancellationToken);
+    }
+
+    [Theory]
+    [InlineData("GET", "/{id}/photo")]
+    [InlineData("PUT", "/{id}/photo")]
     [InlineData("GET", "")]
     [InlineData("GET", "/{id}")]
     [InlineData("PUT", "/{id}")]

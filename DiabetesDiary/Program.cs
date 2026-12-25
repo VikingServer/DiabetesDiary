@@ -13,6 +13,7 @@ using System.Text;
 using DiabetesDiary.Errors;
 using Microsoft.AspNetCore.Mvc;
 using DiabetesDiary.Serialization;
+using DiabetesDiary.Swagger;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -48,6 +49,8 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
     options.SwaggerDoc("v1", new OpenApiInfo { Title = "DiabetesDiary API", Version = "v1" });
+    options.SchemaFilter<MealItemSchemaFilter>();
+    options.OperationFilter<NutritionOperationFilter>();
     options.MapType<DateTime>(() => new OpenApiSchema
     {
         Type = "string",
@@ -62,7 +65,7 @@ builder.Services.AddSwaggerGen(options =>
         Scheme = "Bearer",
         BearerFormat = "JWT",
         In = ParameterLocation.Header,
-        Description = "Введите: Bearer {ваш токен}"
+        Description = "Enter the JWT token only, without the Bearer prefix."
     });
 
     options.AddSecurityRequirement(new OpenApiSecurityRequirement
@@ -148,6 +151,9 @@ builder.Services.AddScoped<IRepository<Meal>, Repository<Meal>>();
 
 builder.Services.AddScoped<IRecipeRepository, RecipeRepository>();
 builder.Services.AddScoped<IRecipeService, RecipeService>();
+
+builder.Services.AddScoped<IRecipePhotoRepository, RecipePhotoRepository>();
+builder.Services.AddScoped<IRecipePhotoService, RecipePhotoService>();
 
 builder.Services.AddScoped<IInsulinDoseRepository, InsulinDoseRepository>();
 builder.Services.AddScoped<IInsulinTypeRepository, InsulinTypeRepository>();

@@ -12,16 +12,19 @@ public class MealService : IMealService
 {
     private readonly IMealRepository _mealRepository;
     private readonly IFoodProductRepository _foodProductRepository;
+    private readonly IRecipeRepository _recipeRepository;
 
-    private sealed record MealItemChange(MealItem Item, string NameSnapshot, decimal? WeightGrams, decimal CarbsGrams);
+    private sealed record MealItemChange(MealItem Item, string NameSnapshot, decimal? WeightGrams, decimal CarbsGrams,
+                                         decimal? FinishedWeightGramsSnapshot = null);
 
     private sealed record MealCompositionChange(IReadOnlyList<MealItemChange> UpdatedItems, IReadOnlyList<MealItem> AddedItems,
                                                 IReadOnlyList<MealItem> RemovedItems, decimal TotalCarbsGrams);
 
-    public MealService(IMealRepository mealRepository, IFoodProductRepository foodProductRepository)
+    public MealService(IMealRepository mealRepository, IFoodProductRepository foodProductRepository, IRecipeRepository recipeRepository)
     {
         _mealRepository = mealRepository;
         _foodProductRepository = foodProductRepository;
+        _recipeRepository = recipeRepository;
     }
 
     public async Task<MealResponse> CreateAsync(Guid userId, CreateMealRequest request, CancellationToken cancellationToken = default)
@@ -149,8 +152,7 @@ public class MealService : IMealService
             throw new ValidationException(
                 error, validatingAttribute: null, value: null);
 
-        var meal = await _mealRepository.GetOwnedByIdAsync(
-            id, userId, cancellationToken);
+        var meal = await _mealRepository.GetOwnedByIdAsync(id, userId, cancellationToken);
 
         if (meal is null)
             return null;
@@ -165,6 +167,52 @@ public class MealService : IMealService
         await _mealRepository.SaveChangesAsync(cancellationToken);
 
         return response;
+    }
+
+    private async Task<MealItem> BuildRecipePortionItemAsync(Meal meal, CreateRecipePortionMealItemRequest request, DateTime snapshotCreatedAt,
+                                                             CancellationToken cancellationToken)
+    {
+        var recipe = await _recipeRepository.GetByIdForUserAsync(request.RecipeId, meal.UserId, cancellationToken);
+
+        if (recipe is null || recipe.IsArchived)
+            throw Error("Рецепт недоступен для добавления.", "recipeId");
+
+        var finishedWeightGrams = request.FinishedWeightGrams ?? recipe.FinishedWeightGrams;
+
+        var ingredients = recipe.Ingredients
+            .Select(ingredient => (WeightGrams: ingredient.WeightGrams, CarbsPer100Grams: ingredient.CarbsPer100GramsSnapshot))
+            .ToArray();
+
+        var carbs = MealCalculatorV1.CalculateRecipePortionCarbs(ingredients, request.WeightGrams, finishedWeightGrams);
+
+        var item = new MealItem
+        {
+            Id = Guid.NewGuid(),
+            MealId = meal.Id,
+            Kind = MealItemKind.RecipePortion,
+            RecipeId = recipe.Id,
+            NameSnapshot = recipe.Name,
+            SnapshotCreatedAt = snapshotCreatedAt,
+            WeightGrams = request.WeightGrams,
+            FinishedWeightGramsSnapshot = finishedWeightGrams,
+            CarbsGrams = carbs,
+            CalculationVersion = MealCalculatorV1.Version
+        };
+
+        foreach (var ingredient in recipe.Ingredients)
+        {
+            item.RecipeIngredients.Add(new MealItemRecipeIngredient
+            {
+                Id = Guid.NewGuid(),
+                MealItemId = item.Id,
+                FoodProductId = ingredient.FoodProductId,
+                ProductNameSnapshot = ingredient.ProductNameSnapshot,
+                WeightGramsSnapshot = ingredient.WeightGrams,
+                CarbsPer100GramsSnapshot = ingredient.CarbsPer100GramsSnapshot
+            });
+        }
+
+        return item;
     }
 
     private async Task<MealCompositionChange> PrepareCompositionAsync(Meal meal, IReadOnlyList<UpdateMealItemRequest?> items, CancellationToken cancellationToken)
@@ -221,6 +269,7 @@ public class MealService : IMealService
             change.Item.NameSnapshot = change.NameSnapshot;
             change.Item.WeightGrams = change.WeightGrams;
             change.Item.CarbsGrams = change.CarbsGrams;
+            change.Item.FinishedWeightGramsSnapshot = change.FinishedWeightGramsSnapshot;
         }
 
         foreach (var removedItem in composition.RemovedItems)
@@ -238,8 +287,23 @@ public class MealService : IMealService
         return item switch
         {
             UpdateProductMealItemRequest product => new CreateProductMealItemRequest(product.FoodProductId, product.WeightGrams),
+
             UpdateManualCarbsMealItemRequest manual => new CreateManualCarbsMealItemRequest(manual.Name, manual.CarbsGrams),
-            _ => throw Error("Укажите kind: Product или ManualCarbs.", $"{prefix}.kind")
+
+            UpdateRecipePortionMealItemRequest portion => ToCreateRecipePortionRequest(portion),
+
+            _ => throw Error("Укажите тип: Product, ManualCarbs или RecipePortion.", $"{prefix}.kind")
+        };
+    }
+
+    private static CreateRecipePortionMealItemRequest ToCreateRecipePortionRequest(UpdateRecipePortionMealItemRequest request)
+    {
+        if (!request.HasFinishedWeightGrams)
+            return new CreateRecipePortionMealItemRequest(request.RecipeId, request.WeightGrams);
+
+        return new CreateRecipePortionMealItemRequest(request.RecipeId, request.WeightGrams)
+        {
+            FinishedWeightGrams = request.FinishedWeightGrams
         };
     }
 
@@ -257,6 +321,21 @@ public class MealService : IMealService
 
         if (request is UpdateManualCarbsMealItemRequest manual && item.Kind == MealItemKind.ManualCarbs)
             return new MealItemChange(item, manual.Name.Trim(), null, manual.CarbsGrams);
+
+        if (request is UpdateRecipePortionMealItemRequest portion && item.Kind == MealItemKind.RecipePortion)
+        {
+            if (item.RecipeId != portion.RecipeId)
+                throw Error("Нельзя изменить рецепт существующей строки.", $"{prefix}.recipeId");
+
+            var requestedFinishedWeight = portion.HasFinishedWeightGrams ? portion.FinishedWeightGrams : item.FinishedWeightGramsSnapshot;
+
+            if (requestedFinishedWeight is not decimal finishedWeight)
+                throw Error("Укажите выход блюда.", $"{prefix}.finishedWeightGrams");
+
+            var carbs = CalculateUpdatedRecipePortionCarbs(item, portion.WeightGrams, finishedWeight, prefix);
+
+            return new MealItemChange(item, item.NameSnapshot, portion.WeightGrams, carbs, finishedWeight);
+        }
 
         throw Error("Нельзя изменить тип существующей строки.", $"{prefix}.kind");
     }
@@ -293,8 +372,11 @@ public class MealService : IMealService
                 case CreateManualCarbsMealItemRequest manualRequest:
                     return BuildManualItem(meal.Id, manualRequest);
 
+                case CreateRecipePortionMealItemRequest portionRequest:
+                    return await BuildRecipePortionItemAsync(meal, portionRequest, snapshotCreatedAt, cancellationToken);
+
                 default:
-                    throw Error("Укажите kind: Product или ManualCarbs.", "kind");
+                    throw Error("Укажите тип: Product, ManualCarbs или RecipePortion.", "kind");
             }
         }
         catch (ValidationException exception)
@@ -351,30 +433,65 @@ public class MealService : IMealService
 
     private static MealResponse ToResponse(Meal meal)
     {
-        var items = meal.Items
-            .Select(item => new MealItemResponse(
-                item.Id,
-                item.Kind,
-                item.FoodProductId,
-                item.NameSnapshot,
-                item.SnapshotCreatedAt,
-                item.WeightGrams,
-                item.CarbsPer100GramsSnapshot,
-                item.CarbsGrams,
-                item.CalculationVersion))
-            .ToArray();
+        var items = meal.Items.Select(ToItemResponse).ToArray();
 
         var breadUnits = MealCalculatorV1.CalculateBreadUnits(meal.CarbsGrams, meal.CarbsGramsPerBreadUnit);
 
-        return new MealResponse(
-            meal.Id,
-            meal.DateTime,
-            meal.MealType,
-            meal.Description,
-            meal.CarbsGrams,
-            meal.CarbsGramsPerBreadUnit,
-            breadUnits,
-            items);
+        return new MealResponse(meal.Id, meal.DateTime, meal.MealType, meal.Description, meal.CarbsGrams, meal.CarbsGramsPerBreadUnit,
+                                breadUnits, items);
+    }
+
+    private static decimal CalculateUpdatedRecipePortionCarbs(MealItem item, decimal weightGrams, decimal finishedWeightGrams, string prefix)
+    {
+        var weightChanged = item.WeightGrams != weightGrams;
+        var finishedWeightChanged = item.FinishedWeightGramsSnapshot != finishedWeightGrams;
+
+        if (!weightChanged && !finishedWeightChanged)
+            return item.CarbsGrams;
+
+        if (item.CalculationVersion != MealCalculatorV1.Version)
+        {
+            var field = finishedWeightChanged ? "finishedWeightGrams" : "weightGrams";
+
+            throw Error("Не удалось пересчитать сохранённую строку.", $"{prefix}.{field}");
+        }
+
+        var ingredients = item.RecipeIngredients.Select(ingredient => (WeightGrams: ingredient.WeightGramsSnapshot,
+                                                                   CarbsPer100Grams: ingredient.CarbsPer100GramsSnapshot)).ToArray();
+
+        try
+        {
+            return MealCalculatorV1.CalculateRecipePortionCarbs(ingredients, weightGrams, finishedWeightGrams);
+        }
+        catch (ValidationException exception)
+        {
+            throw WithItemPrefix(exception, prefix);
+        }
+    }
+
+    private static MealItemResponse ToItemResponse(MealItem item)
+    {
+        var ingredients = item.RecipeIngredients.OrderBy(ingredient => ingredient.Id)
+                                                .Select(ingredient => new MealItemRecipeIngredientResponse(
+                                                                                ingredient.Id,
+                                                                                ingredient.FoodProductId,
+                                                                                ingredient.ProductNameSnapshot,
+                                                                                ingredient.WeightGramsSnapshot,
+                                                                                ingredient.CarbsPer100GramsSnapshot)).ToArray();
+
+        return new MealItemResponse(
+            item.Id,
+            item.Kind,
+            item.FoodProductId,
+            item.NameSnapshot,
+            item.SnapshotCreatedAt,
+            item.WeightGrams,
+            item.CarbsPer100GramsSnapshot,
+            item.CarbsGrams,
+            item.CalculationVersion,
+            item.RecipeId,
+            item.FinishedWeightGramsSnapshot,
+            ingredients);
     }
 
     private static ValidationException WithItemPrefix(ValidationException exception, string prefix)
